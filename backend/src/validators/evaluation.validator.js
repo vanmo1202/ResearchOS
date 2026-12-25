@@ -27,16 +27,11 @@ function validate(value) {
     !schema.properties.action.enum.includes(value.action) ||
     !Array.isArray(value.gaps) ||
     value.gaps.some(
-      (g) =>
-        !g ||
-        typeof g.question !== "string" ||
-        typeof g.questionId !== "string",
+      (g) => !g || typeof g.question !== "string" || typeof g.questionId !== "string",
     ) ||
     !Array.isArray(value.additional_queries) ||
     value.additional_queries.length > 4 ||
-    value.additional_queries.some(
-      (q) => typeof q !== "string" || !q.trim() || q.length > 6000,
-    ) ||
+    value.additional_queries.some((q) => typeof q !== "string" || !q.trim() || q.length > 6000) ||
     typeof value.reason !== "string" ||
     !value.reason.trim()
   )

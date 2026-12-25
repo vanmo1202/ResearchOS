@@ -579,27 +579,19 @@ p {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   border: 0;
   border-top: 1px solid #edf1f7;
   background: #fff;
   text-align: left;
   padding: 7px 3px;
-  min-height: 51px;
+  min-height: 44px;
 }
 .ref-recent-row:first-child {
   border-top: 0;
 }
 .ref-recent-row:hover {
   background: #f7faff;
-}
-.ref-thumb {
-  width: 54px;
-  height: 38px;
-  object-fit: cover;
-  border-radius: 7px;
-  flex-shrink: 0;
-  background: #d9eaff;
 }
 .ref-recent-info {
   min-width: 0;
@@ -616,7 +608,7 @@ p {
   font-size: 11px;
   color: #73819b;
   margin-top: 3px;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .ref-pill {
   font-size: 10px;

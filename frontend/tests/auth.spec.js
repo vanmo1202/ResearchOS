@@ -9,7 +9,9 @@ test.afterEach(async ({ page }) => {
   expect(javaScriptErrors.get(page), 'Unexpected uncaught auth JavaScript errors').toEqual([]);
 });
 for (const width of [375, 768, 1024, 1440])
-  test(`Register login refresh logout and private routing at ${width}px`, async ({ page }) => {
+  test(`Register login refresh logout and private routing at ${width}px`, async ({
+    page,
+  }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/documents');
     await expect(page).toHaveURL(/login/);
@@ -17,7 +19,10 @@ for (const width of [375, 768, 1024, 1440])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
-    await page.screenshot({ path: `/tmp/researchos-register-${width}.png`, fullPage: true });
+    await page.screenshot({
+      path: testInfo.outputPath(`researchos-register-${width}.png`),
+      fullPage: true,
+    });
     const email = `auth-${crypto.randomUUID()}@example.test`;
     await page.getByLabel('Họ và tên', { exact: true }).fill('Nguyễn An');
     await page.getByLabel('Email', { exact: true }).fill(email);

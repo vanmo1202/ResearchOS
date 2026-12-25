@@ -11,8 +11,7 @@ async function resolve(link, owner, connection = db) {
       WHERE c.id=$1 AND d.owner_id=$2 AND d.status='ready' AND d.deleted_at IS NULL`,
       [link.reference_id, owner],
     );
-    if (!c || c.document_id !== link.document_id || c.page !== link.page)
-      return null;
+    if (!c || c.document_id !== link.document_id || c.page !== link.page) return null;
     return {
       kind: "document",
       referenceId: c.id,
@@ -30,7 +29,11 @@ async function resolve(link, owner, connection = db) {
     );
     if (
       !e ||
-      !require("../services/source-relevance.service").evaluateSource(e, { content: e.content, contentVi: e.content_vi, title: e.title }).accepted ||
+      !require("../services/source-relevance.service").evaluateSource(e, {
+        content: e.content,
+        contentVi: e.content_vi,
+        title: e.title,
+      }).accepted ||
       !createChunks(e.request_id, {
         id: e.source_id,
         content: e.content,
@@ -57,9 +60,10 @@ async function resolve(link, owner, connection = db) {
       ),
     };
   }
-  const row = await connection.get("SELECT s.*,r.topic,r.goal,r.scope FROM sources s JOIN requests r ON r.id=s.request_id WHERE s.id=$1 AND r.owner_id=$2", [
-    link.source_id, owner,
-  ]);
+  const row = await connection.get(
+    "SELECT s.*,r.topic,r.goal,r.scope FROM sources s JOIN requests r ON r.id=s.request_id WHERE s.id=$1 AND r.owner_id=$2",
+    [link.source_id, owner],
+  );
   const source = row && {
     id: row.id,
     requestId: row.request_id,
@@ -70,10 +74,12 @@ async function resolve(link, owner, connection = db) {
     sourceLanguage: row.source_language,
     translationStatus: row.translation_status,
   };
-  if (!source || !require("../services/source-relevance.service").evaluateSource(row, source).accepted) return null;
-  const chunk = createChunks(source.requestId, source).find(
-    (c) => c.id === link.reference_id,
-  );
+  if (
+    !source ||
+    !require("../services/source-relevance.service").evaluateSource(row, source).accepted
+  )
+    return null;
+  const chunk = createChunks(source.requestId, source).find((c) => c.id === link.reference_id);
   return chunk
     ? {
         kind: "source",
@@ -87,10 +93,9 @@ async function resolve(link, owner, connection = db) {
     : null;
 }
 async function validate(m, owner, connection = db) {
-  const links = await connection.all(
-    "SELECT * FROM memory_evidence_links WHERE memory_id=$1",
-    [m.id],
-  );
+  const links = await connection.all("SELECT * FROM memory_evidence_links WHERE memory_id=$1", [
+    m.id,
+  ]);
   let valid = links.length > 0 && m.content_hash === hash(normalize(m.content));
   for (const link of links) {
     const source = await resolve(link, owner, connection);
@@ -106,10 +111,10 @@ async function validate(m, owner, connection = db) {
       valid = false;
   }
   if (!valid && !["stale", "rejected"].includes(m.status)) {
-    await connection.run(
-      "UPDATE agent_memories SET status='stale',updated_at=$1 WHERE id=$2",
-      [now(), m.id],
-    );
+    await connection.run("UPDATE agent_memories SET status='stale',updated_at=$1 WHERE id=$2", [
+      now(),
+      m.id,
+    ]);
     m.status = "stale";
   }
   return { ...m, links, valid };
@@ -123,6 +128,7 @@ async function getValid(id, owner, requestId) {
   const result = await validate(m, owner);
   return result.valid ? result : null;
 }
+// Lưu ứng viên từ trích dẫn đã kiểm chứng; việc duyệt vẫn do owner quyết định.
 async function candidates(session, messageId, citations) {
   // Extractive candidates: no unverified generated sentence is promoted to factual memory.
   for (const c of citations.slice(0, 3)) {
@@ -142,25 +148,16 @@ async function candidates(session, messageId, citations) {
         session.owner_id,
         tx,
       );
-      if (!live || live.versionHash !== c.versionHash || !normalize(live.content).includes(content)) return;
-      const count = await tx.get(
-        "SELECT COUNT(*) AS n FROM agent_memories WHERE owner_id=$1",
-        [session.owner_id],
-      );
+      if (!live || live.versionHash !== c.versionHash || !normalize(live.content).includes(content))
+        return;
+      const count = await tx.get("SELECT COUNT(*) AS n FROM agent_memories WHERE owner_id=$1", [
+        session.owner_id,
+      ]);
       if (count.n >= 2000) return;
       const id = randomUUID();
       const inserted = await tx.run(
         "INSERT INTO agent_memories(id,owner_id,request_id,message_id,kind,content,content_hash,status,created_at,updated_at) VALUES($1,$2,$3,$4,'research',$5,$6,'candidate',$7,$8) ON CONFLICT DO NOTHING",
-        [
-          id,
-          session.owner_id,
-          session.request_id,
-          messageId,
-          content,
-          contentHash,
-          now(),
-          now(),
-        ],
+        [id, session.owner_id, session.request_id, messageId, content, contentHash, now(), now()],
       );
       if (!inserted.changes) return;
       await tx.run(
@@ -190,11 +187,11 @@ async function list(owner, query = "", status) {
   if (query) {
     const q = match(query);
     if (!q) return [];
-    clauses.push(`m.search_vector @@ research_query($${params.length+1})`);
+    clauses.push(`m.search_vector @@ research_query($${params.length + 1})`);
     params.push(q);
   }
   if (status) {
-    clauses.push(`m.status=$${params.length+1}`);
+    clauses.push(`m.status=$${params.length + 1}`);
     params.push(status);
   }
   const rows = await db.all(
@@ -205,28 +202,44 @@ async function list(owner, query = "", status) {
   for (const m of rows) result.push(await validate(m, owner));
   return result.filter((m) => !status || m.status === status);
 }
+// Kiểm tra lại nguồn trước khi duyệt, rồi lưu phạm vi tái sử dụng đã chọn.
 async function approve(id, owner, crossResearch) {
-  const result = await db.transaction(async tx => {
-    const m = await tx.get('SELECT * FROM agent_memories WHERE id=$1 AND owner_id=$2', [id, owner]);
-    check(m, 'Memory not found', 404);
-    check(['candidate', 'verified'].includes(m.status), 'Only current candidates can be approved', 409);
+  const result = await db.transaction(async (tx) => {
+    const m = await tx.get("SELECT * FROM agent_memories WHERE id=$1 AND owner_id=$2", [id, owner]);
+    check(m, "Memory not found", 404);
+    check(
+      ["candidate", "verified"].includes(m.status),
+      "Only current candidates can be approved",
+      409,
+    );
     const valid = await validate(m, owner, tx);
     // Commit invalidation, then return a conflict; never resurrect a concurrent stale source.
     if (!valid.valid) return { stale: true };
-    await tx.run("UPDATE agent_memories SET status='verified',kind=$1,verification_json=$2,updated_at=$3 WHERE id=$4 AND owner_id=$5", [
-      crossResearch ? 'cross_research' : 'research',
-      JSON.stringify({ approvedBy: owner, approvedAt: now(), sourceValidatedAt: now(), method: 'human-reviewed-extractive-quote' }),
-      now(), id, owner]);
-    return { status: 'verified' };
+    await tx.run(
+      "UPDATE agent_memories SET status='verified',kind=$1,verification_json=$2,updated_at=$3 WHERE id=$4 AND owner_id=$5",
+      [
+        crossResearch ? "cross_research" : "research",
+        JSON.stringify({
+          approvedBy: owner,
+          approvedAt: now(),
+          sourceValidatedAt: now(),
+          method: "human-reviewed-extractive-quote",
+        }),
+        now(),
+        id,
+        owner,
+      ],
+    );
+    return { status: "verified" };
   });
-  check(!result.stale, 'Memory source is stale', 409);
+  check(!result.stale, "Memory source is stale", 409);
   return result;
 }
 
 async function maintain(owner) {
-  check(typeof owner === 'string' && owner.length > 0, 'Memory owner required');
+  check(typeof owner === "string" && owner.length > 0, "Memory owner required");
   // Bounded, database-only transaction: a transient failure must roll back all invalidations.
-  return db.transaction(async tx => {
+  return db.transaction(async (tx) => {
     const rows = await tx.all(
       "SELECT * FROM agent_memories WHERE owner_id=$1 AND status IN ('candidate','verified') ORDER BY last_checked_at ASC NULLS FIRST LIMIT 200",
       [owner],
@@ -234,7 +247,11 @@ async function maintain(owner) {
     let stale = 0;
     for (const m of rows) {
       if (!(await validate(m, owner, tx)).valid) stale++;
-      await tx.run('UPDATE agent_memories SET last_checked_at=$1 WHERE id=$2 AND owner_id=$3', [now(),m.id,owner]);
+      await tx.run("UPDATE agent_memories SET last_checked_at=$1 WHERE id=$2 AND owner_id=$3", [
+        now(),
+        m.id,
+        owner,
+      ]);
     }
     return { checked: rows.length, stale };
   });

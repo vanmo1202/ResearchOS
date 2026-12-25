@@ -15,7 +15,13 @@ for (const [address, prefix] of [
   ["172.16.0.0", 12],
   ["192.168.0.0", 16],
   ["224.0.0.0", 4],
-  ["100.64.0.0",10],["192.0.0.0",24],["192.0.2.0",24],["198.18.0.0",15],["198.51.100.0",24],["203.0.113.0",24],["240.0.0.0",4],
+  ["100.64.0.0", 10],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["240.0.0.0", 4],
 ]) {
   blocked.addSubnet(address, prefix, "ipv4");
 }
@@ -25,7 +31,7 @@ for (const [address, prefix] of [
   ["fc00::", 7],
   ["fe80::", 10],
   ["ff00::", 8],
-  ["2001:db8::",32],
+  ["2001:db8::", 32],
 ]) {
   blocked.addSubnet(address, prefix, "ipv6");
 }
@@ -35,9 +41,7 @@ async function checkPublicUrl(url) {
   const addresses = await dns.lookup(hostname, { all: true });
   if (
     !addresses.length ||
-    addresses.some((entry) =>
-      blocked.check(entry.address, entry.family === 6 ? "ipv6" : "ipv4"),
-    )
+    addresses.some((entry) => blocked.check(entry.address, entry.family === 6 ? "ipv6" : "ipv4"))
   ) {
     throw new Error("Page URL must point to a public address");
   }
@@ -55,9 +59,12 @@ function cleanContent(value) {
     .trim()
     .slice(0, positiveInteger("MAX_SOURCE_CONTENT_CHARS", 20000, 1000000));
 }
+// Tải nội dung với giới hạn thời gian và kích thước; kiểm tra lại địa chỉ ở mỗi bước chuyển hướng.
 async function fetchPageContent(url, options = {}) {
   logger.info("Content", "Fetching page content");
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? Number(process.env.HTTP_TIMEOUT_MS || 30000));
+  const timeout = AbortSignal.timeout(
+    options.timeoutMs ?? Number(process.env.HTTP_TIMEOUT_MS || 30000),
+  );
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
     let current = url;
@@ -106,26 +113,34 @@ async function fetchPageContent(url, options = {}) {
         let bytes = 0;
         for await (const chunk of response.body) {
           bytes += chunk.length;
-          if (bytes > 2 * 1024 * 1024)
-            throw new Error("Page exceeds 2 MB limit");
+          if (bytes > 2 * 1024 * 1024) throw new Error("Page exceeds 2 MB limit");
           chunks.push(Buffer.from(chunk));
         }
-        const html=Buffer.concat(chunks).toString('utf8');
-        const content=cleanContent(html);
-        if(!options.detailed)return content;
-        const $=cheerio.load(html),candidate=$('link[rel="canonical"]').attr('href');
-        let canonicalUrl=normalizeUrl(current);
-        if(candidate){try{const u=new URL(candidate,current);if(u.hostname===new URL(current).hostname && normalizeUrl(u.href))canonicalUrl=normalizeUrl(u.href);}catch{}}
-        return {content,url:normalizeUrl(current),canonicalUrl,httpStatus:response.status,
-          title:$('title').first().text().trim().slice(0,500),author:$('meta[name="author"]').attr('content') || null,
-          publishedAt:$('meta[property="article:published_time"]').attr('content') || null,
-          retrievedAt:new Date().toISOString()};
+        const html = Buffer.concat(chunks).toString("utf8");
+        const content = cleanContent(html);
+        if (!options.detailed) return content;
+        const $ = cheerio.load(html),
+          candidate = $('link[rel="canonical"]').attr("href");
+        let canonicalUrl = normalizeUrl(current);
+        if (candidate) {
+          try {
+            const u = new URL(candidate, current);
+            if (u.hostname === new URL(current).hostname && normalizeUrl(u.href))
+              canonicalUrl = normalizeUrl(u.href);
+          } catch {}
+        }
+        return {
+          content,
+          url: normalizeUrl(current),
+          canonicalUrl,
+          httpStatus: response.status,
+          title: $("title").first().text().trim().slice(0, 500),
+          author: $('meta[name="author"]').attr("content") || null,
+          publishedAt: $('meta[property="article:published_time"]').attr("content") || null,
+          retrievedAt: new Date().toISOString(),
+        };
       } finally {
-        if (
-          response?.body &&
-          !response.body.locked &&
-          typeof response.body.cancel === "function"
-        )
+        if (response?.body && !response.body.locked && typeof response.body.cancel === "function")
           await response.body.cancel().catch(() => {});
         await dispatcher.destroy();
       }

@@ -38,7 +38,6 @@ test('Saved report exports: real DOCX/PDF, Unicode fonts, canonical citations an
             assert.match(xml, /Tiêu đề nguồn tiếng Việt/); assert.doesNotMatch(xml, /Old English title/);
             assert.match(xml, /Heading[123]/); assert.match(xml, /Times New Roman/);
             assert.match(strFromU8(entries['word/_rels/document.xml.rels']), /https:\/\/example.com\/article/);
-            await fs.writeFile('/tmp/ai-research-export-check.docx', buffer);
         });
         await t.test('PDF endpoint returns actual multi-page PDF with embedded Unicode font and original reference link', async () => {
             const response = await require("./helpers/session").fixtureFetch(`${base}/api/research/${id}/report/export/pdf`);
@@ -48,7 +47,6 @@ test('Saved report exports: real DOCX/PDF, Unicode fonts, canonical citations an
             assert.equal(buffer.subarray(0, 5).toString(), '%PDF-');
             const raw = buffer.toString('latin1'); assert.match(raw, /FontFile2/); assert.match(raw, /ToUnicode/);
             assert.match(raw, /https:\/\/example.com\/article/); assert.ok((raw.match(/\/Type \/Page\b/g) || []).length >= 2);
-            await fs.writeFile('/tmp/ai-research-export-check.pdf', buffer);
         });
         await t.test('Missing report/request and invalid IDs have JSON errors; exports do not mutate stored content', async () => {
             for (const [requestId, status] of [['no-report', 404], ['missing-request', 404], ['invalid%20id', 404]]) {

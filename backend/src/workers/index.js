@@ -13,12 +13,10 @@ for (const signal of ["SIGINT", "SIGTERM"])
 (async () => {
   await initializeDatabase();
   const beat = () =>
-    require("node:fs").writeFileSync(
-      "/tmp/research-worker-heartbeat",
-      String(Date.now()),
-    );
+    require("node:fs").writeFileSync("/tmp/research-worker-heartbeat", String(Date.now()));
   beat();
   setInterval(beat, 10000).unref();
+  // PDF ingestion chạy vòng riêng để một lượt nghiên cứu dài không giữ hàng đợi tài liệu.
   const knowledgeLoop = (async () => {
     while (!stopping) {
       try {

@@ -1,4 +1,5 @@
 const { budgetFor } = require("../services/research-budget.service");
+// Đánh giá độ phủ bằng chứng để quyết định soạn báo cáo hay bổ sung nguồn.
 module.exports = async (ctx) => {
   const evidence = ctx.analysis ? JSON.parse(ctx.analysis.evidence_json) : [];
   const gaps = ctx.plan.researchQuestions
@@ -28,11 +29,7 @@ module.exports = async (ctx) => {
   return require("../validators/evaluation.validator").validate({
     coverage,
     action:
-      coverage === "sufficient"
-        ? "compose_report"
-        : more
-          ? "search_more"
-          : "finish_with_gaps",
+      coverage === "sufficient" ? "compose_report" : more ? "search_more" : "finish_with_gaps",
     gaps,
     additional_queries: more
       ? (gaps.length ? gaps : ctx.plan.researchQuestions)

@@ -111,7 +111,7 @@ test('schedules use public API and expose unsupported controls honestly', async 
   expect(writes[0].body).toEqual({ enabled: true });
 });
 for (const width of [375, 768, 1440])
-  test(`workspace fits ${width}px`, async ({ page }) => {
+  test(`workspace fits ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     await mock(page);
     for (const path of [
@@ -130,7 +130,9 @@ for (const width of [375, 768, 1440])
         .toBe(true);
       if (path === '/' || path.includes('/runs/'))
         await page.screenshot({
-          path: `/tmp/researchos-rebuild-${path === '/' ? 'dashboard' : 'run'}-${width}.png`,
+          path: testInfo.outputPath(
+            `researchos-rebuild-${path === '/' ? 'dashboard' : 'run'}-${width}.png`,
+          ),
           fullPage: true,
           animations: 'disabled',
         });

@@ -3,9 +3,7 @@ const PDFDocument = require("pdfkit");
 const safeUrl = (value) => {
   try {
     const url = new URL(value);
-    return ["http:", "https:"].includes(url.protocol) &&
-      !url.username &&
-      !url.password
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password
       ? url.href
       : null;
   } catch {
@@ -36,15 +34,7 @@ function renderPdf(data) {
       doc.registerFont(name, path.join(fonts, `LiberationSerif-${file}.ttf`));
     function font(run, size) {
       doc
-        .font(
-          run.bold
-            ? run.italics
-              ? "bolditalic"
-              : "bold"
-            : run.italics
-              ? "italic"
-              : "regular",
-        )
+        .font(run.bold ? (run.italics ? "bolditalic" : "bold") : run.italics ? "italic" : "regular")
         .fontSize(size);
     }
     function layout(runs, width, size, maxMathHeight = 500) {
@@ -60,11 +50,7 @@ function renderPdf(data) {
       }
       for (const run of runs) {
         if (run.math) {
-          const ratio = Math.min(
-            1,
-            width / run.math.width,
-            maxMathHeight / run.math.height,
-          );
+          const ratio = Math.min(1, width / run.math.width, maxMathHeight / run.math.height);
           const item = {
             ...run,
             width: run.math.width * ratio,
@@ -114,12 +100,10 @@ function renderPdf(data) {
     function drawLine(line, x, y, size) {
       for (const item of line.items) {
         if (item.math)
-          doc.image(
-            item.math.buffer,
-            x + item.x,
-            y + (line.height - item.height) / 2,
-            { width: item.width, height: item.height },
-          );
+          doc.image(item.math.buffer, x + item.x, y + (line.height - item.height) / 2, {
+            width: item.width,
+            height: item.height,
+          });
         else {
           font(item, size);
           const url = safeUrl(item.url);
@@ -160,35 +144,24 @@ function renderPdf(data) {
           size,
         ),
       );
-      const headerLineCount = Math.max(
-        1,
-        ...headerCells.map((cell) => cell.length),
-      );
+      const headerLineCount = Math.max(1, ...headerCells.map((cell) => cell.length));
       let headerHeight = 0;
       for (let i = 0; i < headerLineCount; i++)
         headerHeight +=
-          Math.max(
-            size * 1.6,
-            ...headerCells.map((cell) => cell[i]?.height || 0),
-          ) +
-          padding * 2;
+          Math.max(size * 1.6, ...headerCells.map((cell) => cell[i]?.height || 0)) + padding * 2;
       const printableHeight = bottom() - 56;
       // An oversized header is printed once; repeating it would leave no room for data.
       const repeatHeader = headerHeight <= printableHeight / 3;
-      const maxMathHeight =
-        printableHeight - (repeatHeader ? headerHeight : 0) - padding * 2 - 8;
+      const maxMathHeight = printableHeight - (repeatHeader ? headerHeight : 0) - padding * 2 - 8;
       function drawRow(row, header) {
         const cells = header
           ? headerCells
-          : row.map((runs) =>
-              layout(runs, width - padding * 2, size, maxMathHeight),
-            );
+          : row.map((runs) => layout(runs, width - padding * 2, size, maxMathHeight));
         const count = Math.max(1, ...cells.map((cell) => cell.length));
         // Draw row fragments by line, allowing even a very tall cell to paginate safely.
         for (let i = 0; i < count; i++) {
           const height =
-            Math.max(size * 1.6, ...cells.map((cell) => cell[i]?.height || 0)) +
-            padding * 2;
+            Math.max(size * 1.6, ...cells.map((cell) => cell[i]?.height || 0)) + padding * 2;
           if (cursor + height > bottom()) {
             newPage();
             if (!header && repeatHeader) drawRow(block.table.header, true);
@@ -200,8 +173,7 @@ function renderPdf(data) {
               .rect(x, cursor, width, height)
               .fillAndStroke(header ? "#eef3ef" : "#ffffff", "#b9c8bd")
               .restore();
-            if (cells[column]?.[i])
-              drawLine(cells[column][i], x + padding, cursor + padding, size);
+            if (cells[column]?.[i]) drawLine(cells[column][i], x + padding, cursor + padding, size);
           }
           cursor += height;
         }
@@ -231,8 +203,7 @@ function renderPdf(data) {
             {
               size: block.level ? Math.max(13, 19 - block.level) : 12,
               heading: Boolean(block.level),
-              indent:
-                block.indent || block.quote ? 18 * (block.indent || 1) : 0,
+              indent: block.indent || block.quote ? 18 * (block.indent || 1) : 0,
             },
           );
       }

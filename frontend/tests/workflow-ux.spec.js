@@ -79,7 +79,7 @@ async function fixtures(page, state) {
 
 test('Evidence journey follows backend status and partial alert aggregates counts with real retry action', async ({
   page,
-}) => {
+}, testInfo) => {
   const state = { status: 'analyzed' };
   await fixtures(page, state);
   for (const [status, label, count] of [
@@ -121,7 +121,7 @@ test('Evidence journey follows backend status and partial alert aggregates count
   await expect(alert).toContainText('2 câu hỏi chưa thể xử lý');
   await expect(page.getByText('Repeated provider error', { exact: true })).toHaveCount(0);
   await page.screenshot({
-    path: '/tmp/ai-research-evidence-ux.png',
+    path: testInfo.outputPath('ai-research-evidence-ux.png'),
     fullPage: true,
     animations: 'disabled',
   });
@@ -138,7 +138,7 @@ test('Evidence journey follows backend status and partial alert aggregates count
 
 test('Report renders semantic Markdown, 4/4 journey and export menu; malicious HTML cannot execute', async ({
   page,
-}) => {
+}, testInfo) => {
   const state = { status: 'completed', malicious: false };
   await fixtures(page, state);
   await page.goto(`/workflow-4/${id}`);
@@ -162,7 +162,7 @@ test('Report renders semantic Markdown, 4/4 journey and export menu; malicious H
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Sao chép báo cáo' })).toHaveCount(0);
   await page.screenshot({
-    path: '/tmp/ai-research-report-ux.png',
+    path: testInfo.outputPath('ai-research-report-ux.png'),
     fullPage: true,
     animations: 'disabled',
   });

@@ -60,8 +60,7 @@ async function plan(question, history, local, budget) {
     localContextCount: local.length,
   };
   await budget.reserve("llm_calls", 1, {
-    input_bytes:
-      Buffer.byteLength(PLAN_PROMPT + JSON.stringify(payload), "utf8") + 1024,
+    input_bytes: Buffer.byteLength(PLAN_PROMPT + JSON.stringify(payload), "utf8") + 1024,
     output_tokens: 600,
   });
   let output;
@@ -96,11 +95,9 @@ async function plan(question, history, local, budget) {
       });
       diagnostics.log(detail);
       if (
-        ![
-          "GEMINI_INVALID_JSON",
-          "GEMINI_OUTPUT_TRUNCATED",
-          "GEMINI_OUTPUT_BLOCKED",
-        ].includes(detail.code)
+        !["GEMINI_INVALID_JSON", "GEMINI_OUTPUT_TRUNCATED", "GEMINI_OUTPUT_BLOCKED"].includes(
+          detail.code,
+        )
       )
         throw error;
       warnings.push(detail.code, "PLANNER_FALLBACK");
@@ -111,9 +108,7 @@ async function plan(question, history, local, budget) {
     !Array.isArray(output.queries) ||
     output.queries.length < 1 ||
     output.queries.length > 2 ||
-    output.queries.some(
-      (q) => typeof q !== "string" || !q.trim() || q.length > 400,
-    ) ||
+    output.queries.some((q) => typeof q !== "string" || !q.trim() || q.length > 400) ||
     typeof output.needsWeb !== "boolean" ||
     typeof output.fresh !== "boolean"
   ) {
@@ -127,17 +122,13 @@ async function plan(question, history, local, budget) {
   }
   const subject = profile(anchored);
   const resolved =
-    output.question.length <= 2000 &&
-    topical.match(output.question, subject).relevant
+    output.question.length <= 2000 && topical.match(output.question, subject).relevant
       ? output.question.trim()
       : anchored;
   const queries = [
     ...new Set(
       output.queries.map((q) =>
-        (topical.match(q, profile(resolved)).relevant ? q : resolved).slice(
-          0,
-          400,
-        ),
+        (topical.match(q, profile(resolved)).relevant ? q : resolved).slice(0, 400),
       ),
     ),
   ].slice(0, 2);
@@ -165,18 +156,15 @@ function webContexts(row) {
   }));
 }
 async function resolve(link, owner, connection = db) {
-  const row = await connection.get(
-    "SELECT * FROM chat_web_sources WHERE id=$1 AND owner_id=$2",
-    [link.source_id, owner],
-  );
-  return row
-    ? webContexts(row).find((c) => c.referenceId === link.reference_id) || null
-    : null;
+  const row = await connection.get("SELECT * FROM chat_web_sources WHERE id=$1 AND owner_id=$2", [
+    link.source_id,
+    owner,
+  ]);
+  return row ? webContexts(row).find((c) => c.referenceId === link.reference_id) || null : null;
 }
 function relevant(plan, source) {
   return (
-    evaluate(plan.question, source).status === "relevant" &&
-    evaluate(plan.anchor, source).accepted
+    evaluate(plan.question, source).status === "relevant" && evaluate(plan.anchor, source).accepted
   );
 }
 function readable(text) {
@@ -188,17 +176,13 @@ function readable(text) {
         .split(" ")
         .filter((w) => w.length >= 2),
     ).size >= 8 &&
-    !/^(access denied|enable javascript|just a moment|sign in to continue)/i.test(
-      text.trim(),
-    )
+    !/^(access denied|enable javascript|just a moment|sign in to continue)/i.test(text.trim())
   );
 }
 function nearDuplicate(a, b) {
   const shingles = (text) => {
     const words = topical.fold(text).split(" ").slice(0, 1200);
-    return new Set(
-      words.slice(0, -3).map((_, i) => words.slice(i, i + 4).join(" ")),
-    );
+    return new Set(words.slice(0, -3).map((_, i) => words.slice(i, i + 4).join(" ")));
   };
   const x = shingles(a),
     y = shingles(b);
@@ -233,12 +217,7 @@ async function cached(session, plan) {
   const rows = await db.all(
     `SELECT w.* FROM chat_web_sources w WHERE w.owner_id=$1 AND w.chat_id=$2 AND w.question=$3 AND w.retrieved_at>=$4
     AND EXISTS(SELECT 1 FROM chat_messages m WHERE m.chat_id=w.chat_id AND m.turn_id=w.turn_id AND m.role='assistant' AND m.status='complete') ORDER BY w.retrieved_at DESC LIMIT 4`,
-    [
-      session.owner_id,
-      session.id,
-      plan.question,
-      new Date(Date.now() - 30 * 60000).toISOString(),
-    ],
+    [session.owner_id, session.id, plan.question, new Date(Date.now() - 30 * 60000).toISOString()],
   );
   return rows
     .filter(
@@ -248,6 +227,7 @@ async function cached(session, plan) {
     )
     .flatMap(webContexts);
 }
+// Tìm đoạn web bổ sung trong ngân sách của lượt; trả context, thống kê và lỗi để chat quyết định.
 async function collect(session, turn, plan, budget, stage) {
   const warnings = [],
     failures = [],
@@ -287,8 +267,7 @@ async function collect(session, turn, plan, budget, stage) {
       diagnostics.log(detail);
       failures.push(detail);
       warnings.push("SEARCH_UNAVAILABLE", detail.code);
-      if (["TAVILY_AUTH_FAILED", "TAVILY_QUOTA_EXCEEDED"].includes(detail.code))
-        break;
+      if (["TAVILY_AUTH_FAILED", "TAVILY_QUOTA_EXCEEDED"].includes(detail.code)) break;
     }
   }
   counts.candidates = candidates.length;
@@ -297,7 +276,13 @@ async function collect(session, turn, plan, budget, stage) {
   for (const candidate of candidates) {
     const url = normalizeUrl(candidate?.url);
     if (!url || urls.has(url)) continue;
-    if (!process.env.NODE_TEST_CONTEXT && (candidate.provider === 'mock' || /(^|\.)(example\.(com|org|net)|localhost|invalid|test)$/.test(new URL(url).hostname) || /\/(mock|placeholder)(\/|$)/i.test(new URL(url).pathname))) continue;
+    if (
+      !process.env.NODE_TEST_CONTEXT &&
+      (candidate.provider === "mock" ||
+        /(^|\.)(example\.(com|org|net)|localhost|invalid|test)$/.test(new URL(url).hostname) ||
+        /\/(mock|placeholder)(\/|$)/i.test(new URL(url).pathname))
+    )
+      continue;
     if (!evaluate(plan.anchor, candidate, { phase: "metadata" }).accepted) {
       counts.metadataRejected++;
       continue;
@@ -324,52 +309,47 @@ async function collect(session, turn, plan, budget, stage) {
       first.push(candidate);
     }
   }
-  const reads = await mapWithConcurrency(
-    [...first, ...later].slice(0, 4),
-    2,
-    async (source) => {
+  const reads = await mapWithConcurrency([...first, ...later].slice(0, 4), 2, async (source) => {
+    budget.check();
+    const mock =
+      process.env.MOCK_SEARCH === "true" &&
+      source.provider === "mock" &&
+      source.url.startsWith("https://example.com/mock/");
+    try {
+      if (!mock) await content.checkPublicUrl(source.url);
       budget.check();
-      const mock =
-        process.env.MOCK_SEARCH === "true" &&
-        source.provider === "mock" &&
-        source.url.startsWith("https://example.com/mock/");
-      try {
-        if (!mock) await content.checkPublicUrl(source.url);
-        budget.check();
-        let body = content.cleanContent(source.content).slice(0, 12000);
-        if (!mock) {
-          await budget.reserve("page_fetches");
-          body = (
-            await content.fetchPageContent(source.url, {
-              timeoutMs: 8000,
-              signal: budget.signal,
-            })
-          ).slice(0, 12000);
-          // The shared safe fetcher returns empty text for HTTP/SSRF/content failures.
-          // That is a read failure, not evidence of topical irrelevance.
-          if (!body) {
-            counts.readFailures++;
-            return null;
-          }
-        }
-        budget.check();
-        if (!readable(body) || !relevant(plan, { ...source, content: body })) {
-          counts.contentRejected++;
+      let body = content.cleanContent(source.content).slice(0, 12000);
+      if (!mock) {
+        await budget.reserve("page_fetches");
+        body = (
+          await content.fetchPageContent(source.url, {
+            timeoutMs: 8000,
+            signal: budget.signal,
+          })
+        ).slice(0, 12000);
+        // The shared safe fetcher returns empty text for HTTP/SSRF/content failures.
+        // That is a read failure, not evidence of topical irrelevance.
+        if (!body) {
+          counts.readFailures++;
           return null;
         }
-        return { ...source, content: body };
-      } catch (error) {
-        budget.check();
-        if (error.code === "AUTO_CHAT_BUDGET_EXCEEDED") throw error;
-        counts.readFailures++;
+      }
+      budget.check();
+      if (!readable(body) || !relevant(plan, { ...source, content: body })) {
+        counts.contentRejected++;
         return null;
       }
-    },
-  );
+      return { ...source, content: body };
+    } catch (error) {
+      budget.check();
+      if (error.code === "AUTO_CHAT_BUDGET_EXCEEDED") throw error;
+      counts.readFailures++;
+      return null;
+    }
+  });
   const selected = [];
   for (const source of reads.filter(Boolean))
-    if (!selected.some((s) => nearDuplicate(s.content, source.content)))
-      selected.push(source);
+    if (!selected.some((s) => nearDuplicate(s.content, source.content))) selected.push(source);
   const rows = await db.transaction(async (tx) => {
     budget.check();
     const lease = await tx.get(
@@ -408,13 +388,10 @@ async function collect(session, turn, plan, budget, stage) {
       ? "provider_error"
       : !counts.candidates
         ? "no_results"
-        : counts.readFailures &&
-            !counts.contentRejected &&
-            !counts.metadataRejected
+        : counts.readFailures && !counts.contentRejected && !counts.metadataRejected
           ? "unreadable"
           : "filtered_out";
-  if (!rows.length && counts.successfulSearches)
-    warnings.push("NO_RELEVANT_WEB_SOURCES");
+  if (!rows.length && counts.successfulSearches) warnings.push("NO_RELEVANT_WEB_SOURCES");
   return {
     context: rows.flatMap(webContexts),
     warnings,
@@ -436,9 +413,7 @@ async function localContext(session, question) {
       session.request_id
         ? "SELECT d.id FROM documents d JOIN research_documents r ON r.document_id=d.id WHERE r.request_id=$1 AND d.owner_id=$2 AND d.status='ready' AND d.deleted_at IS NULL ORDER BY d.updated_at DESC LIMIT 12"
         : "SELECT id FROM documents WHERE owner_id=$1 AND status='ready' AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 12",
-      session.request_id
-        ? [session.request_id, session.owner_id]
-        : [session.owner_id],
+      session.request_id ? [session.request_id, session.owner_id] : [session.owner_id],
     );
     localSession = {
       ...session,

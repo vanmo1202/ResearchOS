@@ -25,10 +25,7 @@ import { StatusBadge } from '../components/ui/Badge';
 import ErrorMessage from '../components/ui/ErrorMessage';
 import { runUrl } from '../services/runApi';
 import { formatDate } from '../utils/format';
-import thumb1 from '../assets/reference/thumb1.webp';
-import thumb2 from '../assets/reference/thumb2.webp';
-import thumb3 from '../assets/reference/thumb3.webp';
-const thumbs = [thumb1, thumb2, thumb3];
+
 export default function DashboardPage() {
   const { user } = useAuth(),
     { openDialog } = useWorkspaceUI();
@@ -132,7 +129,7 @@ export default function DashboardPage() {
                     </button>
                   </p>
                 ) : (
-                  research.data.slice(0, 3).map((r, i) => (
+                  research.data.slice(0, 3).map((r) => (
                     <Link
                       className="ref-recent-row"
                       key={r.id}
@@ -142,7 +139,6 @@ export default function DashboardPage() {
                           : `/research/${encodeURIComponent(r.id)}`
                       }
                     >
-                      <img className="ref-thumb" src={thumbs[i]} width={54} height={38} alt="" />
                       <span className="ref-recent-info">
                         <strong className="ref-recent-title">{r.topic}</strong>
                         <span className="ref-recent-meta">

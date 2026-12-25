@@ -3,12 +3,10 @@ const crypto = require("node:crypto");
 const { promisify } = require("node:util");
 const db = require("../config/database");
 const scrypt = promisify(crypto.scrypt);
-const digest = (value) =>
-  crypto.createHash("sha256").update(value).digest("hex");
+const digest = (value) => crypto.createHash("sha256").update(value).digest("hex");
 const cookieName = "research_session";
 const ttl = 7 * 24 * 3600 * 1000;
-const error = (message, status = 400) =>
-  Object.assign(new Error(message), { status });
+const error = (message, status = 400) => Object.assign(new Error(message), { status });
 async function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
   return `${salt}:${(await scrypt(password, salt, 64)).toString("hex")}`;
@@ -22,6 +20,7 @@ function passwordPolicy(value) {
   if (typeof value !== "string" || value.length < 6 || value.length > 128)
     throw error("Mật khẩu cần từ 6 đến 128 ký tự.");
 }
+// Với request ghi từ trình duyệt, đối chiếu Origin hoặc Referer với origin được cấu hình.
 function csrf(req, res, next) {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
   const allowed = process.env.FRONTEND_ORIGIN || "http://localhost:5173";
@@ -31,10 +30,10 @@ function csrf(req, res, next) {
       origin = new URL(req.get("Referer")).origin;
     } catch {}
   }
-  if (origin !== allowed)
-    return next(error("Nguồn yêu cầu không hợp lệ.", 403));
+  if (origin !== allowed) return next(error("Nguồn yêu cầu không hợp lệ.", 403));
   next();
 }
+// Tra session theo token từ cookie; chỉ gắn owner cho phiên còn hạn của tài khoản active.
 async function authenticate(req, res, next) {
   try {
     const token = (req.headers.cookie || "")
@@ -42,8 +41,7 @@ async function authenticate(req, res, next) {
       .map((s) => s.trim())
       .find((s) => s.startsWith(`${cookieName}=`))
       ?.slice(cookieName.length + 1);
-    if (!token || !/^[a-f0-9]{64}$/.test(token))
-      throw error("Vui lòng đăng nhập.", 401);
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) throw error("Vui lòng đăng nhập.", 401);
     const user = await db.get(
       `SELECT u.id,u.email,u.name,u.role,s.id session_id FROM user_sessions s
       JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL
@@ -62,8 +60,7 @@ async function authenticate(req, res, next) {
 const windows = new Map();
 function limit(req, res, next) {
   const now = Date.now();
-  for (const [key, entry] of windows)
-    if (entry.until < now) windows.delete(key);
+  for (const [key, entry] of windows) if (entry.until < now) windows.delete(key);
   const key = req.ip;
   const entry = windows.get(key) || { count: 0, until: now + 900000 };
   windows.set(key, entry);
@@ -81,12 +78,12 @@ function setCookie(res, token) {
     secure:
       process.env.COOKIE_SECURE === "true" ||
       (process.env.FRONTEND_ORIGIN || "").startsWith("https://") ||
-      (process.env.COOKIE_SECURE !== "false" &&
-        process.env.NODE_ENV === "production"),
+      (process.env.COOKIE_SECURE !== "false" && process.env.NODE_ENV === "production"),
     path: "/",
     maxAge: ttl,
   });
 }
+// Tạo token phiên mới cho user; trả token để đặt cookie, lưu bản băm vào database.
 async function issue(connection, user) {
   const token = crypto.randomBytes(32).toString("hex");
   await connection.run(
@@ -137,8 +134,7 @@ router.post("/register", limit, async (req, res) => {
       return issue(tx, user);
     });
   } catch (e) {
-    if (e.code === "23505")
-      throw error("Không thể tạo tài khoản với thông tin này.");
+    if (e.code === "23505") throw error("Không thể tạo tài khoản với thông tin này.");
     throw e;
   }
   setCookie(res, token);
@@ -153,10 +149,7 @@ router.post("/login", limit, async (req, res) => {
     password.length > 128
   )
     throw error("Thông tin đăng nhập không hợp lệ.", 401);
-  const user = await db.get(
-    "SELECT * FROM users WHERE lower(email)=lower($1)",
-    [email.trim()],
-  );
+  const user = await db.get("SELECT * FROM users WHERE lower(email)=lower($1)", [email.trim()]);
   const valid = await verify(
     password,
     user?.password_hash || `${"0".repeat(32)}:${"0".repeat(128)}`,
@@ -165,15 +158,8 @@ router.post("/login", limit, async (req, res) => {
     throw error("Thông tin đăng nhập không hợp lệ.", 401);
   const token = await db.transaction(async (tx) => {
     // Verification is expensive and stays outside the write lock. Recheck its snapshot inside it.
-    const current = await tx.get(
-      "SELECT password_hash,status FROM users WHERE id=$1",
-      [user.id],
-    );
-    if (
-      !current ||
-      current.status !== "active" ||
-      current.password_hash !== user.password_hash
-    )
+    const current = await tx.get("SELECT password_hash,status FROM users WHERE id=$1", [user.id]);
+    if (!current || current.status !== "active" || current.password_hash !== user.password_hash)
       throw error("Thông tin đăng nhập không hợp lệ.", 401);
     return issue(tx, user);
   });
@@ -200,9 +186,7 @@ router.post("/change-password", limit, authenticate, async (req, res) => {
   passwordPolicy(password);
   if (typeof currentPassword !== "string" || currentPassword.length > 128)
     throw error("Mật khẩu hiện tại không hợp lệ.");
-  const user = await db.get("SELECT password_hash FROM users WHERE id=$1", [
-    req.owner,
-  ]);
+  const user = await db.get("SELECT password_hash FROM users WHERE id=$1", [req.owner]);
   if (!(await verify(currentPassword, user.password_hash)))
     throw error("Mật khẩu hiện tại không hợp lệ.");
   const hash = await hashPassword(password),
@@ -219,10 +203,7 @@ router.post("/change-password", limit, authenticate, async (req, res) => {
       now,
       req.owner,
     ]);
-    await tx.run("UPDATE user_sessions SET revoked_at=$1 WHERE user_id=$2", [
-      now,
-      req.owner,
-    ]);
+    await tx.run("UPDATE user_sessions SET revoked_at=$1 WHERE user_id=$2", [now, req.owner]);
     return issue(tx, req.user);
   });
   setCookie(res, token);

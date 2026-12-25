@@ -12,14 +12,14 @@ async function fillResearch(page) {
 }
 test('Workflow 1 → Workflow 2 → refresh uses actual SQLite API, filters and persistence', async ({
   page,
-}) => {
+}, testInfo) => {
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.goto('/workflow-1');
   await expect(page.getByRole('heading', { name: 'Khởi đầu nghiên cứu của bạn.' })).toBeVisible();
   await expect(page.getByRole('radio', { name: /Trung bình/ })).toBeChecked();
   await page.screenshot({
-    path: '/tmp/ai-research-workflow1-desktop.png',
+    path: testInfo.outputPath('ai-research-workflow1-desktop.png'),
     fullPage: true,
     animations: 'disabled',
   });
@@ -92,7 +92,7 @@ test('Workflow 1 → Workflow 2 → refresh uses actual SQLite API, filters and 
     window.scrollTo(0, 0);
   });
   await page.screenshot({
-    path: '/tmp/ai-research-sources-desktop.png',
+    path: testInfo.outputPath('ai-research-sources-desktop.png'),
     fullPage: true,
     animations: 'disabled',
   });
@@ -223,7 +223,10 @@ test('Validation, backend 404, network error and empty source state', async ({ p
   await expect(page.getByRole('status')).toContainText('Phân tích hoàn tất một phần');
 });
 
-test('Mobile drawer, responsive form and sources do not overflow', async ({ page, request }) => {
+test('Mobile drawer, responsive form and sources do not overflow', async ({
+  page,
+  request,
+}, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workflow-1');
   await expect(page.getByRole('navigation', { name: 'Điều hướng workspace' })).not.toBeVisible();
@@ -236,7 +239,7 @@ test('Mobile drawer, responsive form and sources do not overflow', async ({ page
     true,
   );
   await page.screenshot({
-    path: '/tmp/ai-research-workflow1-mobile.png',
+    path: testInfo.outputPath('ai-research-workflow1-mobile.png'),
     fullPage: true,
     animations: 'disabled',
   });
@@ -249,7 +252,7 @@ test('Mobile drawer, responsive form and sources do not overflow', async ({ page
     true,
   );
   await page.screenshot({
-    path: '/tmp/ai-research-sources-mobile.png',
+    path: testInfo.outputPath('ai-research-sources-mobile.png'),
     fullPage: true,
     animations: 'disabled',
   });

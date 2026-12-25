@@ -168,7 +168,7 @@ test('automation never claims n8n connected or runs a private webhook', async ({
   expect(internal).toEqual([]);
 });
 for (const width of [375, 768, 1440])
-  test(`reference visuals fit ${width}px`, async ({ page }) => {
+  test(`reference visuals fit ${width}px`, async ({ page }, testInfo) => {
     // Twelve full navigations plus rendering/screenshots take about 19s before setup.
     // Give this multi-route check headroom; individual tests keep the 20s default.
     test.setTimeout(30_000);
@@ -195,7 +195,9 @@ for (const width of [375, 768, 1440])
         .toBe(true);
       if (path === '/' || path === '/automations')
         await page.screenshot({
-          path: `/tmp/researchos-reference-${path === '/' ? 'dashboard' : 'automations'}-${width}.png`,
+          path: testInfo.outputPath(
+            `researchos-reference-${path === '/' ? 'dashboard' : 'automations'}-${width}.png`,
+          ),
           fullPage: true,
           animations: 'disabled',
         });

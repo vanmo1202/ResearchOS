@@ -1,5 +1,7 @@
 # Flow v2 orchestration
 
+> Archived orchestration notes. Use the [current WF01 export](../researchos-realigned/WF01-full-research.json) and follow the [current deployment runbook](../../../docs/n8n-redesign/BACKEND_DEPLOYMENT_RUNBOOK.md).
+
 Import JSON into the patched n8n version pinned by Compose, save it in the editor, then publish it. Verify publication/import behavior in an isolated instance before upgrading an existing n8n volume. Assign an **HTTP Header Auth** credential to every internal HTTP node: name `X-Internal-Api-Key`, value equal to backend `INTERNAL_API_KEY`. Secrets are never embedded in workflow JSON. Every shipped webhook now requires a separate inbound **Research Webhook Access** HTTP Header Auth credential. Replace its placeholder credential ID before publication. Use a different secret from the outbound internal API credential; never expose INTERNAL_API_KEY to webhook callers.
 
 Create a basic request with `POST /api/research` and `executionMode: "async"` first. Then call the full pipeline webhook with:

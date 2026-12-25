@@ -14,7 +14,6 @@ import WorkspaceAccess from '../components/knowledge/WorkspaceAccess';
 import PdfUpload from '../components/knowledge/PdfUpload';
 import DocumentStatus from '../components/knowledge/DocumentStatus';
 import useKnowledge, { pollDocuments } from '../hooks/useKnowledge';
-import Button from '../components/ui/Button';
 import ErrorMessage from '../components/ui/ErrorMessage';
 
 function Library() {

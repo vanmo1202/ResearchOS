@@ -44,10 +44,7 @@ const fs = require("node:fs/promises");
 })()
   .catch((error) =>
     process.send({
-      error:
-        error.name === "PasswordException"
-          ? "ENCRYPTED_PDF"
-          : error.code || "INVALID_PDF",
+      error: error.name === "PasswordException" ? "ENCRYPTED_PDF" : error.code || "INVALID_PDF",
     }),
   )
   .finally(() => process.disconnect());

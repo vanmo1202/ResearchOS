@@ -8,17 +8,10 @@ const Busboy = require("busboy");
 const { db, now, fail, check, document } = require("./common");
 const { positiveInteger } = require("../utils/settings");
 const root = () =>
-  path.resolve(
-    process.env.DOCUMENT_STORAGE_PATH ||
-      path.join(__dirname, "../../data/documents"),
-  );
+  path.resolve(process.env.DOCUMENT_STORAGE_PATH || path.join(__dirname, "../../data/documents"));
 const maxBytes = () => positiveInteger("DOCUMENT_MAX_MB", 20, 20) * 1024 * 1024;
 function storagePath(name) {
-  check(
-    /^[a-f0-9-]{36}\.(pdf|upload)$/.test(name),
-    "Invalid storage reference",
-    400,
-  );
+  check(/^[a-f0-9-]{36}\.(pdf|upload)$/.test(name), "Invalid storage reference", 400);
   return path.join(root(), name);
 }
 function publicDoc(row) {
@@ -37,6 +30,7 @@ function validFilename(name) {
   return name.normalize("NFC");
 }
 let uploads = 0;
+// Nhận PDF dạng stream, kiểm tra giới hạn, ghi storage rồi tạo job lập chỉ mục cho owner.
 async function upload(req, owner) {
   check(uploads < 2, "Upload capacity exceeded", 429);
   uploads++;
@@ -80,8 +74,7 @@ async function upload(req, owner) {
         transform(chunk, enc, cb) {
           size += chunk.length;
           digest.update(chunk);
-          if (signature.length < 5)
-            signature = Buffer.concat([signature, chunk]).subarray(0, 5);
+          if (signature.length < 5) signature = Buffer.concat([signature, chunk]).subarray(0, 5);
           cb(null, chunk);
         },
       });
@@ -106,10 +99,7 @@ async function upload(req, owner) {
     }
     await fileTask;
     if (fault) throw fault;
-    check(
-      filename && size > 5 && signature.toString() === "%PDF-",
-      "Invalid PDF signature",
-    );
+    check(filename && size > 5 && signature.toString() === "%PDF-", "Invalid PDF signature");
     const sha = digest.digest("hex");
     const result = await db.transaction(async (tx) => {
       const duplicate = await tx.get(
@@ -137,9 +127,7 @@ async function upload(req, owner) {
         [jobId, id, time, time],
       );
       return {
-        document: publicDoc(
-          await tx.get("SELECT * FROM documents WHERE id=$1", [id]),
-        ),
+        document: publicDoc(await tx.get("SELECT * FROM documents WHERE id=$1", [id])),
         jobId,
         duplicate: false,
       };
@@ -158,11 +146,7 @@ async function retry(id, owner) {
       "SELECT * FROM documents WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL",
       [id, owner],
     );
-    check(
-      doc?.status === "failed",
-      "Only failed ingestion can be retried",
-      409,
-    );
+    check(doc?.status === "failed", "Only failed ingestion can be retried", 409);
     const jobId = randomUUID(),
       time = now();
     await tx.run(
@@ -176,13 +160,16 @@ async function retry(id, owner) {
     return { jobId, status: "pending" };
   });
 }
+// Đánh dấu tài liệu đã xóa, vô hiệu dữ liệu liên quan rồi dọn file trong storage.
 async function remove(id, owner) {
   const doc = await document(id, owner);
   await db.transaction(async (tx) => {
-    await tx.run(
-      "UPDATE documents SET deleted_at=$1,updated_at=$2 WHERE id=$3 AND owner_id=$4",
-      [now(), now(), id, owner],
-    );
+    await tx.run("UPDATE documents SET deleted_at=$1,updated_at=$2 WHERE id=$3 AND owner_id=$4", [
+      now(),
+      now(),
+      id,
+      owner,
+    ]);
     await tx.run(
       "UPDATE document_ingestion_jobs SET status='failed',error_code='DOCUMENT_DELETED',lease_until=NULL WHERE document_id=$1 AND status IN ('pending','processing')",
       [id],
@@ -191,8 +178,7 @@ async function remove(id, owner) {
     await tx.run("DELETE FROM document_pages WHERE document_id=$1", [id]);
   });
   await fsp.unlink(storagePath(doc.storage_name)).catch((e) => {
-    if (e.code !== "ENOENT")
-      console.error("[Knowledge] Tombstoned PDF needs storage cleanup");
+    if (e.code !== "ENOENT") console.error("[Knowledge] Tombstoned PDF needs storage cleanup");
   });
 }
 module.exports = {

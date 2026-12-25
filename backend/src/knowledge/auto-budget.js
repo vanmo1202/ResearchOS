@@ -7,8 +7,7 @@ const TURN = Object.freeze({
   page_fetches: 4,
 });
 function cap(name, fallback, ceiling) {
-  const value =
-    process.env[name] === undefined ? fallback : Number(process.env[name]);
+  const value = process.env[name] === undefined ? fallback : Number(process.env[name]);
   if (!Number.isSafeInteger(value) || value < 1)
     throw fail("Cấu hình ngân sách Auto Chat không hợp lệ.", 503);
   return Math.min(value, ceiling);
@@ -32,6 +31,7 @@ function limits() {
     },
   };
 }
+// Trả bộ đếm và hàm đặt trước hạn mức ở ba cấp lượt, người dùng và toàn hệ thống.
 function budget(session, turn, signal) {
   const bound = limits();
   const check = () => signal.throwIfAborted();
@@ -48,8 +48,7 @@ function budget(session, turn, signal) {
         "SELECT id FROM chat_sessions WHERE id=$1 AND owner_id=$2 AND active_token=$3 AND busy_until>$4",
         [session.id, session.owner_id, turn, Date.now()],
       );
-      if (!lease)
-        throw fail("Lượt chat đã hết hạn. Hãy kiểm tra lịch sử.", 409);
+      if (!lease) throw fail("Lượt chat đã hết hạn. Hãy kiểm tra lịch sử.", 409);
       await tx.run(
         "INSERT INTO chat_turn_usage(chat_id,turn_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
         [session.id, turn],
@@ -57,7 +56,7 @@ function budget(session, turn, signal) {
       const rows = [
         {
           table: "chat_turn_usage",
-          columns: ["chat_id","turn_id"],
+          columns: ["chat_id", "turn_id"],
           args: [session.id, turn],
           max: bound.turn,
         },
@@ -72,14 +71,14 @@ function budget(session, turn, signal) {
         );
         rows.push({
           table: "chat_daily_usage",
-          columns: ["subject","day"],
+          columns: ["subject", "day"],
           args: [subject, day],
           max,
         });
       }
       for (const row of rows) {
         const used = await tx.get(
-          `SELECT * FROM ${row.table} WHERE ${row.columns.map((column,i)=>`${column}=$${i+1}`).join(" AND ")}`,
+          `SELECT * FROM ${row.table} WHERE ${row.columns.map((column, i) => `${column}=$${i + 1}`).join(" AND ")}`,
           row.args,
         );
         for (const [key, value] of Object.entries(charges))
@@ -93,8 +92,10 @@ function budget(session, turn, signal) {
       for (const row of rows)
         await tx.run(
           `UPDATE ${row.table} SET ${Object.keys(charges)
-            .map((key,i) => `${key}=${key}+$${i+1}`)
-            .join(",")} WHERE ${row.columns.map((column,i)=>`${column}=$${Object.keys(charges).length+i+1}`).join(" AND ")}`,
+            .map((key, i) => `${key}=${key}+$${i + 1}`)
+            .join(
+              ",",
+            )} WHERE ${row.columns.map((column, i) => `${column}=$${Object.keys(charges).length + i + 1}`).join(" AND ")}`,
           [...Object.values(charges), ...row.args],
         );
     });

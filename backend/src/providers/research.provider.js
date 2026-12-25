@@ -4,16 +4,13 @@ const relevance = require("../services/source-relevance.service");
 const { transientStatus } = require("../utils/httpRetry");
 const db = require("../config/database");
 const llm = require("../services/llm.service");
-const {
-  cleanContent,
-  fetchPageContent,
-} = require("../services/content.service");
+const { cleanContent, fetchPageContent } = require("../services/content.service");
 const { normalizeUrl } = require("../utils/url");
 const { detectSourceLanguage } = require("../utils/language");
 const { randomUUID, createHash } = require("node:crypto");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
-const fail = (code, retryable = false) =>
-  Object.assign(new Error(code), { code, retryable });
+const fail = (code, retryable = false) => Object.assign(new Error(code), { code, retryable });
+// Ghi ngân sách đã dùng vào run trước khi gọi provider để retry tiếp tục dùng cùng hạn mức.
 async function consume(ctx, column, limit) {
   ctx.check();
   const r = await db.run(
@@ -25,10 +22,7 @@ async function consume(ctx, column, limit) {
 }
 async function request(ctx, kind, endpoint, body, apiKey) {
   const column = kind === "search" ? "search_calls" : "llm_calls",
-    limit =
-      kind === "search"
-        ? budgetFor(ctx.input).searchCalls
-        : budgetFor(ctx.input).llmCalls;
+    limit = kind === "search" ? budgetFor(ctx.input).searchCalls : budgetFor(ctx.input).llmCalls;
   await consume(ctx, column, limit);
   try {
     const response = await fetch(endpoint, {
@@ -43,20 +37,14 @@ async function request(ctx, kind, endpoint, body, apiKey) {
     if (!response.ok) {
       await response.body?.cancel();
       throw fail(
-        [401, 403].includes(response.status)
-          ? "PROVIDER_AUTH"
-          : `PROVIDER_HTTP_${response.status}`,
+        [401, 403].includes(response.status) ? "PROVIDER_AUTH" : `PROVIDER_HTTP_${response.status}`,
         transientStatus(response.status),
       );
     }
     return await response.json();
   } catch (e) {
-    const retryable =
-      e.retryable || ["TimeoutError", "TypeError"].includes(e.name);
-    throw fail(
-      e.code?.startsWith("PROVIDER_") ? e.code : "PROVIDER_UNAVAILABLE",
-      retryable,
-    );
+    const retryable = e.retryable || ["TimeoutError", "TypeError"].includes(e.name);
+    throw fail(e.code?.startsWith("PROVIDER_") ? e.code : "PROVIDER_UNAVAILABLE", retryable);
   }
 }
 async function json(ctx, prompt, input, options = {}) {
@@ -87,9 +75,7 @@ async function json(ctx, prompt, input, options = {}) {
   );
   try {
     return JSON.parse(
-      result.choices[0].message.content
-        .trim()
-        .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1"),
+      result.choices[0].message.content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1"),
     );
   } catch {
     throw fail("INVALID_PROVIDER_OUTPUT");
@@ -99,9 +85,7 @@ function requireReal() {
   if (process.env.MOCK_LLM === "true" || process.env.MOCK_SEARCH === "true")
     throw fail("MOCK_PROVIDER_DISABLED");
   const placeholder = (v) =>
-    /^(?:your[_ -]|replace[_ -]|placeholder|dummy|test[_ -]|changeme)|^<.*>$/i.test(
-      v || "",
-    );
+    /^(?:your[_ -]|replace[_ -]|placeholder|dummy|test[_ -]|changeme)|^<.*>$/i.test(v || "");
   if (
     !process.env.GEMINI_API_KEY?.trim() ||
     !process.env.TAVILY_API_KEY?.trim() ||
@@ -110,6 +94,7 @@ function requireReal() {
   )
     throw fail("PROVIDER_CONFIGURATION");
 }
+// Gửi snapshot nghiên cứu tới Gemini rồi chuẩn hóa câu hỏi và truy vấn theo đề bài.
 async function plan(ctx) {
   requireReal();
   const result = await json(
@@ -120,14 +105,12 @@ async function plan(ctx) {
     { maxOutputTokens: 2048 },
   );
   try {
-    return relevance.anchorPlan(
-      ctx.input,
-      llm.parseGeminiPlan(JSON.stringify(result)),
-    );
+    return relevance.anchorPlan(ctx.input, llm.parseGeminiPlan(JSON.stringify(result)));
   } catch {
     throw fail("INVALID_PROVIDER_OUTPUT");
   }
 }
+// Tái sử dụng nguồn phù hợp, tìm thêm qua Tavily và trả tập nguồn cho stage collecting.
 async function collect(ctx, queries, existing) {
   requireReal();
   existing = existing.filter(
@@ -140,9 +123,10 @@ async function collect(ctx, queries, existing) {
     warnings = [],
     seen = new Set(existing.map((s) => s.normalized_url));
   const budget = budgetFor(ctx.input);
-  const focused = [
-    ...new Set(queries.map((q) => relevance.anchorQuery(ctx.input, q))),
-  ].slice(0, budget.searchCalls);
+  const focused = [...new Set(queries.map((q) => relevance.anchorQuery(ctx.input, q)))].slice(
+    0,
+    budget.searchCalls,
+  );
   // Reserve source slots for later questions rather than filling the run from query one.
   let queryIndex = 0;
   for (const query of focused) {
@@ -169,12 +153,7 @@ async function collect(ctx, queries, existing) {
       );
     } catch (e) {
       warnings.push({ code: e.code || "SEARCH_FAILED" });
-      if (
-        ["PROVIDER_AUTH", "PROVIDER_HTTP_429", "BUDGET_EXHAUSTED"].includes(
-          e.code,
-        )
-      )
-        throw e;
+      if (["PROVIDER_AUTH", "PROVIDER_HTTP_429", "BUDGET_EXHAUSTED"].includes(e.code)) throw e;
       continue;
     }
     if (!Array.isArray(result.results)) throw fail("INVALID_PROVIDER_OUTPUT");
@@ -219,9 +198,7 @@ async function collect(ctx, queries, existing) {
       }
       if (
         seen.has(fetched.url) ||
-        [...existing, ...sources].some((s) =>
-          quality.similar(s.original_content, content),
-        )
+        [...existing, ...sources].some((s) => quality.similar(s.original_content, content))
       ) {
         warnings.push({ code: "DUPLICATE_CONTENT" });
         continue;
@@ -261,10 +238,10 @@ async function collect(ctx, queries, existing) {
       });
     }
   }
-  if (!sources.length && !existing.length)
-    warnings.push({ code: "NO_ACCEPTED_SOURCES" });
+  if (!sources.length && !existing.length) warnings.push({ code: "NO_ACCEPTED_SOURCES" });
   return { sources, warnings };
 }
+// Ghép câu hỏi với chunks liên quan; trả các mục bằng chứng có liên kết tới đoạn trích.
 async function extract(ctx, questions, chunks) {
   requireReal();
   const allowed = new Set(
@@ -284,18 +261,17 @@ async function extract(ctx, questions, chunks) {
   // Bound context per question, with diversity across sources. No global truncation.
   const selections = new Map(
     questions.map((question) => {
-      const ranked =
-        require("../services/relevance.service").rankQuestionChunks(
-          ctx.input.topic,
-          [
-            question.question,
-            ...(ctx.plan?.searchQueries || [])
-              .filter((q) => q.questionId === question.id)
-              .slice(0, 2)
-              .map((q) => q.query),
-          ].join(" "),
-          candidates,
-        );
+      const ranked = require("../services/relevance.service").rankQuestionChunks(
+        ctx.input.topic,
+        [
+          question.question,
+          ...(ctx.plan?.searchQueries || [])
+            .filter((q) => q.questionId === question.id)
+            .slice(0, 2)
+            .map((q) => q.query),
+        ].join(" "),
+        candidates,
+      );
       const diverse = [],
         seenSources = new Set();
       for (const c of ranked)
@@ -338,11 +314,7 @@ async function extract(ctx, questions, chunks) {
           question &&
           selections
             .get(question.id)
-            .find(
-              (c) =>
-                c.id === item.chunkId &&
-                c.source_version_id === item.sourceVersionId,
-            );
+            .find((c) => c.id === item.chunkId && c.source_version_id === item.sourceVersionId);
       if (
         !question ||
         !chunk ||
@@ -359,16 +331,17 @@ async function extract(ctx, questions, chunks) {
         warnings.push({ code: "INVALID_EVIDENCE_PROVENANCE" });
         continue;
       }
-      if (relevance.evaluateSource(
-        { ...ctx.input, goal: question.question },
-        { content: item.originalQuote }
-      ).status === 'rejected') {
-        warnings.push({ code: 'OFF_TOPIC_EVIDENCE_QUOTE' });
+      if (
+        relevance.evaluateSource(
+          { ...ctx.input, goal: question.question },
+          { content: item.originalQuote },
+        ).status === "rejected"
+      ) {
+        warnings.push({ code: "OFF_TOPIC_EVIDENCE_QUOTE" });
         continue;
       }
       if (
-        evidence.filter((e) => e.questionId === question.id).length >=
-          budget.evidencePerQuestion ||
+        evidence.filter((e) => e.questionId === question.id).length >= budget.evidencePerQuestion ||
         evidence.some(
           (e) =>
             e.questionId === question.id &&

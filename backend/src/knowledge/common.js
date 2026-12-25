@@ -8,9 +8,10 @@ const check = (condition, message, status = 400) => {
   if (!condition) throw fail(message, status);
 };
 function guard(req, res, next) {
-  if (!req.user) return next(fail('Vui lòng đăng nhập.',401));
+  if (!req.user) return next(fail("Vui lòng đăng nhập.", 401));
   if (req.body === undefined) req.body = {};
-  if (!req.body || Array.isArray(req.body) || typeof req.body !== 'object') return next(fail('Invalid request body'));
+  if (!req.body || Array.isArray(req.body) || typeof req.body !== "object")
+    return next(fail("Invalid request body"));
   next();
 }
 async function research(id, owner) {
@@ -50,9 +51,7 @@ function match(query) {
     String(query)
       .normalize("NFKC")
       .match(/[\p{L}\p{N}]{2,}/gu) || [];
-  return [...new Set(words)]
-    .slice(0, 24)
-    .join(" ");
+  return [...new Set(words)].slice(0, 24).join(" ");
 }
 const normalize = (value) =>
   String(value || "")

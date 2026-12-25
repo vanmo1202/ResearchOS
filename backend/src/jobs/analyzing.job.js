@@ -1,9 +1,6 @@
+// Trích bằng chứng từ các chunks của run và giữ liên kết tới câu hỏi và nguồn.
 module.exports = async (ctx) => {
-  const result = await ctx.provider.extract(
-    ctx,
-    ctx.plan.researchQuestions,
-    ctx.chunks,
-  );
+  const result = await ctx.provider.extract(ctx, ctx.plan.researchQuestions, ctx.chunks);
   // A later provider outage must not discard validated evidence from this run.
   // A re-planned question is a different input and cannot inherit an old answer.
   const previous = ctx.analysis ? JSON.parse(ctx.analysis.evidence_json) : [];

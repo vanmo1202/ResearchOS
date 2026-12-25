@@ -1,6 +1,6 @@
 import { test, expect } from './auth-fixture';
 for (const width of [375, 390, 768, 1024, 1440])
-  test(`Editorial shell and real dashboard at ${width}px`, async ({ page, request }) => {
+  test(`Editorial shell and real dashboard at ${width}px`, async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     const result = await request.post('http://localhost:4300/api/research', {
       data: { topic: 'Nghiên cứu từ dữ liệu thật', goal: 'Kiểm tra giao diện với SQLite' },
@@ -43,14 +43,17 @@ for (const width of [375, 390, 768, 1024, 1440])
     await expect(page.getByRole('searchbox', { name: 'Tìm kiếm nghiên cứu' })).toBeFocused();
     await page.keyboard.press('Escape');
     await page.screenshot({
-      path: `/tmp/researchos-editorial-dashboard-${width}.png`,
+      path: testInfo.outputPath(`researchos-editorial-dashboard-${width}.png`),
       fullPage: true,
       animations: 'disabled',
     });
   });
 
 for (const width of [375, 768, 1440])
-  test(`Editorial pages retain real workflow and fit ${width}px`, async ({ page, request }) => {
+  test(`Editorial pages retain real workflow and fit ${width}px`, async ({
+    page,
+    request,
+  }, testInfo) => {
     test.setTimeout(90000);
     await page.setViewportSize({ width, height: 1000 });
     const created = await request.post('http://localhost:4300/api/research', {
@@ -86,7 +89,7 @@ for (const width of [375, 768, 1440])
         `${name} at ${width}px`,
       ).toBe(true);
       await page.screenshot({
-        path: `/tmp/researchos-editorial-${name}-${width}.png`,
+        path: testInfo.outputPath(`researchos-editorial-${name}-${width}.png`),
         fullPage: true,
         animations: 'disabled',
       });

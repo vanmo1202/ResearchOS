@@ -1,5 +1,7 @@
 # PDF RAG, Research Chat and Agent Memory
 
+> Historical design and API notes from the SQLite release. For current PostgreSQL backup and restore, follow the [operations runbook](PRODUCTION_OPERATIONS.md#backup--restore). For WF02–WF04, use the [current n8n deployment runbook](n8n-redesign/BACKEND_DEPLOYMENT_RUNBOOK.md).
+
 ## Run
 
 Requires the existing backend Node range (22–24); PDF.js is pinned to 5.4.624. PDF text extraction follows [PDF.js Node support](https://github.com/mozilla/pdf.js/wiki/Frequently-Asked-Questions). Two direct dependencies were added: Busboy (streaming multipart) and PDF.js (including its Node canvas primitives). No vector server, Redis, OCR or local model is used.
@@ -49,7 +51,7 @@ Internal routes (existing `X-Internal-Api-Key`, never the browser key): `GET /in
 
 ## n8n
 
-See [knowledge workflow import guide](../n8n/workflows/knowledge/README.md). Import the three new JSON files, bind Header Auth credentials, test both outputs, then activate. Backend/worker do not depend on n8n and do not call these webhooks automatically, avoiding orchestration loops. Ingestion webhook is a status observer; schedule maintenance is safe to repeat; chat POST is not auto-retried. Notification destinations are deliberately not preconfigured. Live n8n execution must be verified in your own instance.
+The supported exports are WF02, WF03 and WF04 in [researchos-realigned](../n8n/workflows/researchos-realigned/). See the [compatibility matrix](n8n-redesign/BACKEND_WORKFLOW_COMPATIBILITY.md) for current routes and credential boundaries. The backend and worker own PDF ingestion, chat and memory state.
 
 ## Backup and maintenance
 

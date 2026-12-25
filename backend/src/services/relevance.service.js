@@ -6,8 +6,7 @@ function scoreChunk(query, content) {
   const actual = topical.canonical(content);
   const phrase = context.core.some(
     (word, i) =>
-      i + 1 < context.core.length &&
-      ` ${actual} `.includes(` ${word} ${context.core[i + 1]} `),
+      i + 1 < context.core.length && ` ${actual} `.includes(` ${word} ${context.core[i + 1]} `),
   );
   return Math.min(1, hit.score * 0.8 + (phrase ? 0.2 : 0));
 }
@@ -25,9 +24,7 @@ module.exports = { scoreChunk, rankChunks };
 // outrank a passage addressing the requested mechanism, example or application.
 function rankQuestionChunks(topic, question, chunks) {
   const terms = [
-    ...new Set(
-      topical.words(question).filter((t) => !topical.words(topic).includes(t)),
-    ),
+    ...new Set(topical.words(question).filter((t) => !topical.words(topic).includes(t))),
   ];
   return chunks
     .map((chunk) => {
@@ -38,10 +35,7 @@ function rankQuestionChunks(topic, question, chunks) {
       return {
         ...chunk,
         relevanceScore: Number(
-          (topicScore > 0 || hits >= 2
-            ? topicScore * 0.3 + questionScore * 0.7
-            : 0
-          ).toFixed(4),
+          (topicScore > 0 || hits >= 2 ? topicScore * 0.3 + questionScore * 0.7 : 0).toFixed(4),
         ),
       };
     })

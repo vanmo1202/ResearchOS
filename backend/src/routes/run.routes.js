@@ -5,10 +5,8 @@ function limit(req, res, next) {
   const id = req.ip,
     now = Date.now(),
     entry = windows.get(id);
-  if (windows.size > 10000)
-    for (const [key, v] of windows) if (v.until < now) windows.delete(key);
-  if (!entry || entry.until < now)
-    windows.set(id, { until: now + 60000, count: 1 });
+  if (windows.size > 10000) for (const [key, v] of windows) if (v.until < now) windows.delete(key);
+  if (!entry || entry.until < now) windows.set(id, { until: now + 60000, count: 1 });
   else if (++entry.count > 20)
     return res
       .status(429)

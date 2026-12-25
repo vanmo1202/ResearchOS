@@ -13,13 +13,13 @@ Design source: `design/researchos_editorial_prototype.html`, the accompanying br
 
 Shared tokens and layers are in `src/styles/{tokens,editorial,workflow-editorial,knowledge-editorial,review-editorial}.css`. Existing page styles consume the same tokens; old violet/blue aliases remain compatible with existing component APIs but render in the editorial palette. No gradients or glow effects remain. Evidence/report baseline styles are imported before the shared theme to prevent lazy-navigation CSS order from reverting it.
 
-Reusable components: `PageHeader`, `SectionHeading`, `MetricCard`, `Skeleton`, `ResearchOrbit`. Existing Card/Button/Badge behavior and routing contracts remain available. Interface labels are Vietnamese; user-supplied research, filenames and backend report content remain unchanged. No external font requests or new heavy dependencies were added.
+The editorial release introduced `PageHeader`, `SectionHeading`, `MetricCard`, `Skeleton` and `ResearchOrbit`. The current dashboard uses its own metric markup and no longer uses the latter four components.
 
 ## Verification
 
 Builds were run after the shell/dashboard, workflow/auth, library/chat, and evidence/report/memory/settings groups. Browser tests include existing real HTTP/SQLite workflows plus `tests/editorial.spec.js`: dashboard at 375/390/768/1024/1440px, eight route families at 375/768/1440px, no horizontal page overflow, drawer focus/keyboard behavior, Ctrl+K, account Escape and real-data metrics. The workflow test creates and saves research/search/evidence/reports through the isolated test backend; production pages never import test fixtures. PDF ingestion, citation navigation, chat/memory approval and PDF/DOCX exports remain covered by existing E2E tests.
 
-Screenshots are saved under `/tmp/researchos-editorial-{dashboard,workflow,research,library,chat,memory,evidence,report,settings}-WIDTH.png`; auth screenshots remain under `/tmp/researchos-register-WIDTH.png`.
+The original redesign stored screenshots in `/tmp`. Current tests save them under the Playwright output directory (`test-results/` by default).
 
 Key normal-size text contrasts were checked against their backgrounds: muted ink/paper 5.90:1; terracotta text/paper 6.13:1; teal/paper 4.53:1; CTA ink/terracotta 4.81:1. Reduced motion disables transitions/animations. This is not a claim of a complete independent WCAG audit.
 

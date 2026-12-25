@@ -1,11 +1,4 @@
-const STAGES = [
-  "planning",
-  "collecting",
-  "analyzing",
-  "evaluating",
-  "composing",
-  "verifying",
-];
+const STAGES = ["planning", "collecting", "analyzing", "evaluating", "composing", "verifying"];
 function invalid(message) {
   return Object.assign(new Error(message), {
     status: 400,

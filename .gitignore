@@ -11,7 +11,8 @@ credentials/
 
 # Build outputs
 dist/
-frontend/dist/
+.vite/
+.vite-temp/
 
 # Local databases and SQLite sidecars
 *.db
@@ -46,8 +47,3 @@ deploy/secrets/
 deploy/tls/
 backups/
 *.gpg
-
-# Local environment templates
-.env.example
-backend/.env.example
-frontend/.env.example

@@ -1,4 +1,5 @@
 const { budgetFor } = require("./research-budget.service");
+// Trả stage nên chạy lại dựa trên mã lỗi, độ phủ và ngân sách còn lại của run.
 function retryPolicy(run, { sourceCount = 0, coverage } = {}) {
   const input = JSON.parse(run.input_snapshot_json || "{}");
   const budget = budgetFor(input);
@@ -9,30 +10,17 @@ function retryPolicy(run, { sourceCount = 0, coverage } = {}) {
     return {
       allowed: false,
       stage: null,
-      reason:
-        "Ngân sách run đã hết. Hãy tạo lượt nghiên cứu mới; retry không đặt lại ngân sách.",
+      reason: "Ngân sách run đã hết. Hãy tạo lượt nghiên cứu mới; retry không đặt lại ngân sách.",
     };
   const canCollect =
-    run.search_calls < budget.searchCalls &&
-    sourceCount < (input.numberOfSources || 12);
+    run.search_calls < budget.searchCalls && sourceCount < (input.numberOfSources || 12);
   let stage = run.current_stage || "verifying";
-  if (
-    /NO_VERIFIABLE_EVIDENCE|NO_REPORT_CITATIONS|INVALID_EVIDENCE_PROVENANCE/.test(
-      code,
-    )
-  )
+  if (/NO_VERIFIABLE_EVIDENCE|NO_REPORT_CITATIONS|INVALID_EVIDENCE_PROVENANCE/.test(code))
     stage = canCollect ? "collecting" : "analyzing";
   else if (
-    /REPORT_QUESTION_COVERAGE_GAP|INSUFFICIENT_EVIDENCE|REPORT_COMPOSED_WITH_GAPS/.test(
-      code,
-    )
+    /REPORT_QUESTION_COVERAGE_GAP|INSUFFICIENT_EVIDENCE|REPORT_COMPOSED_WITH_GAPS/.test(code)
   )
-    stage =
-      coverage === "sufficient"
-        ? "composing"
-        : canCollect
-          ? "collecting"
-          : "analyzing";
+    stage = coverage === "sufficient" ? "composing" : canCollect ? "collecting" : "analyzing";
   else if (
     /REPORT_CLAIM_UNSUPPORTED|UNREGISTERED_REPORT_CONTENT|CITATION_STRUCTURE_INVALID|INVALID_REPORT_CLAIMS/.test(
       code,
@@ -43,8 +31,7 @@ function retryPolicy(run, { sourceCount = 0, coverage } = {}) {
     return {
       allowed: false,
       stage: null,
-      reason:
-        "Ngân sách tìm kiếm đã hết; tạo lượt nghiên cứu mới để bổ sung nguồn.",
+      reason: "Ngân sách tìm kiếm đã hết; tạo lượt nghiên cứu mới để bổ sung nguồn.",
     };
   return {
     allowed: true,

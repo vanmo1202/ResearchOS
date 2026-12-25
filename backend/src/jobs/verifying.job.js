@@ -1,16 +1,13 @@
-const {
-  notices,
-  allowedHeadings,
-} = require("../services/report-scaffold.service");
+const { notices, allowedHeadings } = require("../services/report-scaffold.service");
 const quality = require("../services/source-quality.service");
+// Kiểm tra nội dung và xuất xứ trích dẫn; trả trạng thái cuối và các lý do chưa đủ bằng chứng.
 module.exports = async (ctx) => {
   if (!ctx.report) throw ctx.provider.fail("REPORT_MISSING");
   const references = JSON.parse(ctx.report.references_json),
     evidence = JSON.parse(ctx.analysis.evidence_json);
   const labels = new Set(references.map((r) => r.citationLabel));
   const duplicateLabels =
-    labels.size !== references.length ||
-    references.some((r) => !/^\[\d+\]$/.test(r.citationLabel));
+    labels.size !== references.length || references.some((r) => !/^\[\d+\]$/.test(r.citationLabel));
   const invalidReferences = references.filter(
     (r) =>
       r.runId !== ctx.run.id ||
@@ -22,9 +19,7 @@ module.exports = async (ctx) => {
     .filter((l) => !labels.has(l));
   const rejectedEvidence = evidence.some((e) => !quality.traceable(e, ctx));
   const stale = ctx.report.analysis_version_id !== ctx.analysis.id;
-  const reportParts = ctx.report.content.split(
-    /^## (?:Tài liệu tham khảo|References)[ \t]*\r?$/m,
-  );
+  const reportParts = ctx.report.content.split(/^## (?:Tài liệu tham khảo|References)[ \t]*\r?$/m);
   const invalidReferenceSections = reportParts.length !== 2;
   const body = reportParts[0];
 
@@ -89,19 +84,12 @@ module.exports = async (ctx) => {
       `${r.citationLabel} ${String(r.title || "").replace(/[\r\n]/g, " ")} — ${r.url}`,
     ]),
   );
-  const extraReferenceProse = referenceLines.filter(
-    (line) => !allowedReferenceLines.has(line),
-  );
+  const extraReferenceProse = referenceLines.filter((line) => !allowedReferenceLines.has(line));
   const unregistered = prose.filter(
     (line) =>
-      !allowedNotices.has(line) &&
-      !claims.some((c) => line === `${c.text} ${c.citationLabel}`),
+      !allowedNotices.has(line) && !claims.some((c) => line === `${c.text} ${c.citationLabel}`),
   );
-  if (
-    invalidHeadings.length ||
-    unregistered.length ||
-    extraReferenceProse.length
-  )
+  if (invalidHeadings.length || unregistered.length || extraReferenceProse.length)
     reasonCodes.push("UNREGISTERED_REPORT_CONTENT");
   const claimStructure =
     claims.length > 0 &&
@@ -110,10 +98,7 @@ module.exports = async (ctx) => {
       (c) =>
         typeof c.text === "string" &&
         c.text.trim() &&
-        evidence.some(
-          (e) =>
-            e.id === c.evidenceId && e.sourceVersionId === c.sourceVersionId,
-        ) &&
+        evidence.some((e) => e.id === c.evidenceId && e.sourceVersionId === c.sourceVersionId) &&
         prose.includes(`${c.text} ${c.citationLabel}`),
     );
 
@@ -158,8 +143,7 @@ module.exports = async (ctx) => {
             // Compatibility with older verdicts is safe only for a unique evidence item.
             const claim =
               batch.find((c) => c.claimId === v.claimId) ||
-              (!v.claimId &&
-              claims.filter((c) => c.evidenceId === v.evidenceId).length === 1
+              (!v.claimId && claims.filter((c) => c.evidenceId === v.evidenceId).length === 1
                 ? batch.find((c) => c.evidenceId === v.evidenceId)
                 : null);
             if (claim)
@@ -180,9 +164,7 @@ module.exports = async (ctx) => {
     let status = "unverified";
     if (!s || !quality.isResearchUrl(r.url)) status = "inaccessible";
     else if (structurallyValid && items.length) {
-      const decisions = items.map((c) =>
-        verdicts.filter((v) => v.claimId === c.claimId),
-      );
+      const decisions = items.map((c) => verdicts.filter((v) => v.claimId === c.claimId));
       status = decisions.some((v) => v.some((d) => d.status === "unsupported"))
         ? "unsupported"
         : decisions.every((v) => v.length === 1 && v[0].status === "verified")
@@ -200,18 +182,13 @@ module.exports = async (ctx) => {
   const missingQuestionCoverage =
     ctx.plan?.researchQuestions?.some(
       (q) =>
-        !claims.some((c) =>
-          evidence.some((e) => e.id === c.evidenceId && e.questionId === q.id),
-        ),
+        !claims.some((c) => evidence.some((e) => e.id === c.evidenceId && e.questionId === q.id)),
     ) || false;
   if (missingQuestionCoverage) reasonCodes.push("REPORT_QUESTION_COVERAGE_GAP");
   if (citations.some((c) => c.status === "unsupported"))
     reasonCodes.push("REPORT_CLAIM_UNSUPPORTED");
   const verifiedCount = citations.filter((c) => c.status === "verified").length;
-  const valid =
-    structurallyValid &&
-    citations.length > 0 &&
-    verifiedCount === citations.length;
+  const valid = structurallyValid && citations.length > 0 && verifiedCount === citations.length;
   if (!valid && !reasonCodes.length) reasonCodes.push("CITATIONS_UNVERIFIED");
   if (ctx.compositionPartial) reasonCodes.push("REPORT_COMPOSED_WITH_GAPS");
   if (ctx.previousEvaluation?.coverage !== "sufficient")
