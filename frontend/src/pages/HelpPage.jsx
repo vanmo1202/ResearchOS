@@ -5,7 +5,7 @@ export default function HelpPage() {
     <section className="ref-subpage">
       <div className="ref-page-heading">
         <div>
-          <p className="ref-eyebrow">RESEARCHOS / TRỢ GIÚP</p>
+          <p className="ref-eyebrow">RESEARCHAUTOMATION / TRỢ GIÚP</p>
           <h1>Trợ giúp & Tài liệu</h1>
           <p>Hướng dẫn làm việc với nghiên cứu, bằng chứng và tri thức của bạn.</p>
         </div>

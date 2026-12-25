@@ -1,6 +1,6 @@
 # User authentication and ownership
 
-Public research, Flow v2, PDF, chat and memory endpoints require a session. Register at `/register`; login at `/login`. Registration never claims legacy data. Email uniqueness is case insensitive; names are limited to 100 characters and passwords to 6–128 characters. Passwords use Node scrypt with a separate random salt. Opaque random 256-bit sessions last seven days; only SHA-256 token hashes are stored in SQLite. Logout revokes the current session. Changing a password requires the current password and revokes every previous session before issuing a new one. No email password recovery is implemented because no email delivery service is configured.
+Public research, Flow v2, PDF, chat and memory endpoints require a session. Register at `/register`; login at `/login`. Registration never claims legacy data. Email uniqueness is case insensitive; names are limited to 100 characters and passwords to 6–128 characters. Passwords use Node scrypt with a separate random salt. Opaque random 256-bit sessions last seven days; only SHA-256 token hashes are stored in PostgreSQL. Logout revokes the current session. Changing a password requires the current password and revokes every previous session before issuing a new one. No email password recovery is implemented because no email delivery service is configured.
 
 `users.role` supports user/admin, but there are no public role management or legacy claim endpoints. Identity comes exclusively from the session. Research child resources inherit authorization from `requests.owner_id`; documents/chat/memories also check their own owner. Exports resolve ownership before generating bytes. Legacy `workspace` remains a locked sentinel, never a registered user. PDF storage paths, citations and provenance are preserved.
 
@@ -18,30 +18,11 @@ Unsafe public requests require an Origin (or Referer) matching `FRONTEND_ORIGIN`
 
 Compose network defaults are `BROWSER_PROXY_SUBNET=172.30.240.0/29`, `FRONTEND_PROXY_IP=172.30.240.2`, `BACKEND_PROXY_IP=172.30.240.3`. Change them together if this subnet conflicts with an existing network. Only backend/nginx join this dedicated bridge network; worker/n8n retain the existing research network. No existing volumes are recreated or reset by this source change.
 
-## Migration and legacy transfer
+## PostgreSQL and historical ownership
 
-Migration `004-user-auth.js` runs after existing migrations in backend and worker startup. It creates `users`, `user_sessions`, their constraints/indexes, and `requests.owner_id` defaulting to `workspace`, inside a transaction. Earlier migrations are unchanged. New migration `005-query-indexes.js` only adds run-child lookup indexes; EXPLAIN QUERY PLAN tests verify indexed lookups without temporary sorting. A schema migration marker makes repeated startup safe. Ordinary accounts cannot see legacy rows.
+PostgreSQL migrations are applied by the backend and worker through the checksum ledger. Imported records can retain the locked `workspace` owner. Registration never grants access to those records.
 
-Transfer is an explicit offline administrator operation, not an API. This tool transfers **all** remaining `workspace` records to one nominated account. If the historical workspace contains data for multiple people, do not use the all-workspace tool: prepare a reviewed selective migration covering each research/document/chat/memory relationship first.
-
-1. Back up the existing SQLite volume and PDF volume through your usual backup process. Register the intended account normally and verify its email independently.
-2. Stop backend and worker so no jobs or uploads are active; keep the volumes intact. Never use `docker compose down -v`.
-3. Run against the existing database with backend dependencies available, from the repository root:
-
-   ```sh
-   RESEARCH_DB_PATH=/absolute/path/to/research.db node backend/scripts/transfer-legacy.js verified-owner@example.com --transfer-all-workspace
-   ```
-
-   For Docker volumes, run the same command in a one-off backend container with the existing mounts and backend/worker stopped:
-
-   ```sh
-   docker compose run --rm --no-deps backend node scripts/transfer-legacy.js verified-owner@example.com --transfer-all-workspace
-   ```
-
-4. The command requires an existing active user, creates a consistent `VACUUM INTO` backup beside the database (including committed WAL pages), then updates legacy research/documents/attachments/chats/memories in one transaction. A constraint error or inconsistent attachment/chat/memory/provenance ownership rolls back all changes. PDF files and child provenance rows are not rewritten. Record the backup path printed by the command and copy it to protected backup storage.
-5. Restart backend/worker; sign in as the nominated user and verify research, citations, PDFs and reports. To restore, stop services and restore the full SQLite backup with the matching PDF backup using your normal offline SQLite restore procedure. Do not overwrite an active database or leave stale WAL/SHM files from another database.
-
-The application does not perform the transfer automatically, and this implementation task has not run it against existing data.
+The offline `backend/scripts/transfer-legacy.js` tool transfers **all** records owned by `workspace` to one existing active user. Review ownership and identify the exact PostgreSQL target first. Do not use it for data from several owners. With writes stopped, the operator supplies the normal PostgreSQL connection settings, a private existing `PG_BACKUP_DIR`, and a separately verified target email, then explicitly opts in with `--transfer-all-workspace`. The tool completes a `pg_dump` before writing and checks cross-record ownership in the transaction. Retain the corresponding PDF snapshot and use the [backup and restore runbook](PRODUCTION_OPERATIONS.md#backup--restore) to rehearse recovery. The previous SQLite transfer implementation is kept only in the historical fixtures.
 
 ## Internal n8n workflows
 
@@ -53,4 +34,4 @@ Dashboard now calls `/api/dashboard` once for owner-filtered persisted counts an
 
 ## Verification
 
-Run `npm --prefix backend test`, `npm --prefix frontend run build`, `npm --prefix frontend run test:e2e`, and `docker compose config --quiet`. Tests use temporary SQLite databases and real test sessions; fixture ownership assignment exists only in test helpers. The new migration test injects a failure after ALTER TABLE and verifies SQLite rolls back both the new tables and column before retry. Auth tests cover CSRF, throttling, expiry, revocation, password changes, legacy locking and cross-user read/write/export denial. Browser auth tests exercise registration/login/refresh/logout and return destinations at 375/768/1024/1440px.
+Run `npm --prefix backend test`, `npm --prefix frontend run build`, `npm --prefix frontend run test:e2e`, and `docker compose config --quiet`. Current application tests use isolated PostgreSQL schemas and real test sessions. Dedicated historical fixtures verify SQLite migration rollback and import compatibility. Auth tests cover CSRF, throttling, expiry, revocation, password changes, legacy locking and cross-user read/write/export denial. Browser auth tests exercise registration/login/refresh/logout and return destinations at 375/768/1024/1440px.

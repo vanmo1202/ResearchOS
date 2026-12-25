@@ -133,6 +133,8 @@ test("extraction batches questions once and discards only invalid provenance ite
     changes: 1,
   }));
   let calls = 0;
+  const staleQuote =
+    "Simple harmonic motion has a synthetic explanation not present in the saved source.";
   t.mock.method(global, "fetch", async (url) => {
     assert.ok(url.includes("generativelanguage.googleapis.com"));
     calls++;
@@ -160,6 +162,14 @@ test("extraction batches questions once and discards only invalid provenance ite
                     evidenceText: "fabricated",
                     reason: "fabricated",
                   },
+                  {
+                    questionId: "Q1",
+                    chunkId: "c",
+                    sourceVersionId: "s",
+                    originalQuote: staleQuote,
+                    evidenceText: "Only the stale chunk contains this.",
+                    reason: "Invalid original source",
+                  },
                 ],
               }),
             },
@@ -184,7 +194,7 @@ test("extraction batches questions once and discards only invalid provenance ite
       ],
     },
     [{ id: "Q1", question: "Dao động điều hòa có lực phục hồi như thế nào?" }],
-    [{ id: "c", provider: "tavily", source_version_id: "s", content: text }],
+    [{ id: "c", provider: "tavily", source_version_id: "s", content: `${text} ${staleQuote}` }],
   );
   assert.equal(calls, 1);
   assert.equal(result.evidence.length, 1);

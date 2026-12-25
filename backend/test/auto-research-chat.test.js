@@ -1,12 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs"),
-  os = require("node:os"),
-  path = require("node:path");
-process.env.RESEARCH_DB_PATH = path.join(
-  fs.mkdtempSync(path.join(os.tmpdir(), "auto-research-chat-")),
-  "test.sqlite",
-);
+const path = require("node:path");
 Object.assign(process.env, {
   MOCK_SEARCH: "false",
   MOCK_LLM: "true",
@@ -427,7 +421,6 @@ test("Atomic turn/user/global budgets survive new sessions and do not refund aft
       [
         "-e",
         "const d=require('./src/config/database');d.get('SELECT search_calls FROM chat_daily_usage WHERE subject=$1',['user:quota']).then(r=>console.log(r.search_calls)).catch(()=>process.exitCode=1).finally(()=>d.close())",
-        process.env.RESEARCH_DB_PATH,
       ],
       { cwd: path.join(__dirname, ".."), encoding: "utf8" },
     );

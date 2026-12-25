@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os=require('node:os'), path=require('node:path');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'direct-pdf-chat-'));
-Object.assign(process.env,{RESEARCH_DB_PATH:path.join(root,'test.db'),DOCUMENT_STORAGE_PATH:path.join(root,'pdf'),MOCK_LLM:'true',MOCK_SEARCH:'true'});
+Object.assign(process.env,{DOCUMENT_STORAGE_PATH:path.join(root,'pdf'),MOCK_LLM:'true',MOCK_SEARCH:'true'});
 const db=require('../src/config/database');
 const chat=require('../src/knowledge/chat');
 const memory=require('../src/knowledge/memory');

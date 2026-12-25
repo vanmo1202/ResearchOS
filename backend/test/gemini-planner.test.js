@@ -1,9 +1,6 @@
 require("./helpers/session");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const os = require("node:os");
-const path = require("node:path");
 process.env.HTTP_RETRY_COUNT = "0";
 const llm = require("../src/services/llm.service");
 
@@ -142,11 +139,9 @@ test("Gemini planner: transport, parsing, validation and safe errors", async t =
     } finally { global.fetch = previousFetch; process.env = previousEnv; }
 });
 
-test("Gemini Workflow 1 HTTP contract, SQLite status and Workflow 2 compatibility", async () => {
+test("Gemini Workflow 1 HTTP contract, PostgreSQL status and Workflow 2 compatibility", async () => {
     const previousEnv = { ...process.env };
     const networkFetch = global.fetch;
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "gemini-planner-"));
-    process.env.RESEARCH_DB_PATH = path.join(directory, "research.db");
     process.env.MOCK_LLM = "false";
     process.env.LLM_PROVIDER = "gemini";
     process.env.GEMINI_API_KEY = "test-placeholder";
@@ -208,6 +203,5 @@ test("Gemini Workflow 1 HTTP contract, SQLite status and Workflow 2 compatibilit
         global.fetch = networkFetch;
         process.env = previousEnv;
         await new Promise(resolve => server.close(resolve));
-        await fs.rm(directory, { recursive: true, force: true });
     }
 });

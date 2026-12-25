@@ -1,12 +1,6 @@
 const { test } = require("node:test");
-const assert = require("node:assert/strict"),
-  fs = require("node:fs"),
-  os = require("node:os"),
-  path = require("node:path");
-process.env.RESEARCH_DB_PATH = path.join(
-  fs.mkdtempSync(path.join(os.tmpdir(), "password-policy-")),
-  "db",
-);
+const assert = require("node:assert/strict");
+
 process.env.MOCK_LLM = "true";
 process.env.MOCK_SEARCH = "true";
 process.env.AUTH_RATE_LIMIT = "200";

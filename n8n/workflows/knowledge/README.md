@@ -1,5 +1,7 @@
 # Knowledge automations
 
+> Archived instructions for superseded workflow exports. Use [WF02–WF04](../researchos-realigned/) and follow the [current deployment runbook](../../../docs/n8n-redesign/BACKEND_DEPLOYMENT_RUNBOOK.md).
+
 Import the three JSON files through n8n **Import from file**. They are inactive and contain no secrets; replace the placeholder credential references on import.
 
 Create Header Auth credentials:

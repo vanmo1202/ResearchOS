@@ -6,7 +6,6 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "knowledge-test-"));
-process.env.RESEARCH_DB_PATH = path.join(directory, "test.db");
 process.env.DOCUMENT_STORAGE_PATH = path.join(directory, "pdfs");
 process.env.KNOWLEDGE_WORKSPACE_KEY =
   "test-workspace-key-at-least-24-characters";

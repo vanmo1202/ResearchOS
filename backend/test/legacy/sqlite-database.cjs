@@ -1,30 +1,24 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const sqlite3 = require("sqlite3").verbose();
+const { DatabaseSync } = require("node:sqlite");
 
 // Đường dẫn cố định theo thư mục backend, không phụ thuộc nơi chạy lệnh.
 const databasePath = process.env.RESEARCH_DB_PATH || path.join(__dirname, "../../data/research.db");
 fs.mkdirSync(path.dirname(databasePath), { recursive: true });
-const db = new sqlite3.Database(databasePath);
-db.configure("busyTimeout", 5000);
+// Fixture đối chiếu snapshot lịch sử. Backend và worker không nạp module này.
+const db = new DatabaseSync(databasePath, { enableForeignKeyConstraints: false });
+db.exec("PRAGMA busy_timeout = 5000");
 
-function rawRun(sql, params = []) {
-    return new Promise((resolve, reject) => {
-        db.run(sql, params, function (error) {
-            if (error) return reject(error);
-            resolve({ id: this.lastID, changes: this.changes });
-        });
-    });
+async function rawRun(sql, params = []) {
+    const result = db.prepare(sql).run(...params);
+    return { id: result.lastInsertRowid, changes: result.changes };
 }
-function rawGet(sql, params = []) {
-    return new Promise((resolve, reject) => {
-        db.get(sql, params, (error, row) => error ? reject(error) : resolve(row));
-    });
+async function rawGet(sql, params = []) {
+    const row = db.prepare(sql).get(...params);
+    return row && { ...row };
 }
-function rawAll(sql, params = []) {
-    return new Promise((resolve, reject) => {
-        db.all(sql, params, (error, rows) => error ? reject(error) : resolve(rows));
-    });
+async function rawAll(sql, params = []) {
+    return db.prepare(sql).all(...params).map(row => ({ ...row }));
 }
 // Một hàng đợi chung tránh truy vấn khác xen vào transaction trên cùng connection.
 let pending = Promise.resolve();

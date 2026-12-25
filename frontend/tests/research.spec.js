@@ -6,63 +6,37 @@ const input = {
   scope: 'Các nghiên cứu và nguồn web công khai',
 };
 async function fillResearch(page) {
-  await page.getByRole('textbox', { name: 'Chủ đề', exact: true }).fill(input.topic);
+  await page.getByRole('textbox', { name: 'Chủ đề nghiên cứu', exact: true }).fill(input.topic);
   await page.getByRole('textbox', { name: 'Mục tiêu', exact: true }).fill(input.goal);
-  await page.getByRole('textbox', { name: 'Phạm vi (tùy chọn)', exact: true }).fill(input.scope);
+  await page.getByRole('textbox', { name: /Phạm vi/ }).fill(input.scope);
 }
-test('Workflow 1 → Workflow 2 → refresh uses actual SQLite API, filters and persistence', async ({
+test('Saved research plan and collection use PostgreSQL, filters and persistence', async ({
   page,
-}) => {
+  request,
+}, testInfo) => {
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
-  await page.goto('/workflow-1');
-  await expect(page.getByRole('heading', { name: 'Khởi đầu nghiên cứu của bạn.' })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Trung bình/ })).toBeChecked();
-  await page.screenshot({
-    path: '/tmp/ai-research-workflow1-desktop.png',
-    fullPage: true,
-    animations: 'disabled',
-  });
-  await fillResearch(page);
-  // Chậm phản hồi thật một chút để kiểm tra nút bị khóa khi gửi POST.
-  await page.route('**/api/research', async (route) => {
-    const response = await route.fetch();
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    await route.fulfill({ response });
-  });
-  const planResponse = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/research') && response.request().method() === 'POST',
-  );
-  const collectionResponse = page.waitForResponse(
-    (response) => response.url().endsWith('/search') && response.request().method() === 'POST',
-  );
-  await page.getByRole('button', { name: 'Bắt đầu nghiên cứu' }).click();
-  await expect(page.getByRole('button', { name: 'Đang tạo kế hoạch...' })).toBeDisabled();
-  const response = await planResponse;
-  expect(response.status()).toBe(201);
-  const { data: plan } = await response.json();
-  await expect(page).toHaveURL(new RegExp(`/research/${plan.requestId}$`));
+  const created = await request.post('http://localhost:4300/api/research', { data: input });
+  expect(created.status()).toBe(201);
+  const { data: plan } = await created.json();
+  await page.goto(`/research/${plan.requestId}/sources`);
   await expect(
-    page.getByRole('heading', { name: 'Lập kế hoạch & Thu thập', exact: true, level: 1 }),
+    page.getByRole('heading', { name: 'Lập kế hoạch & Thu thập', level: 1 }),
   ).toBeVisible();
   for (const question of plan.researchQuestions)
     await expect(page.getByText(question.question, { exact: true })).toBeVisible();
   for (const query of plan.searchQueries)
     await expect(page.getByText(query.query, { exact: true })).toBeVisible();
   await expect(page.getByText(input.goal, { exact: true })).toBeVisible();
-  expect(
-    await page.evaluate(() =>
-      localStorage.getItem(`${window.__testUserId}:aiResearch:lastRequestId`),
-    ),
-  ).toBe(plan.requestId);
-  const collected = await collectionResponse;
+  const response = page.waitForResponse(
+    (item) => item.url().endsWith('/search') && item.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Bắt đầu tìm kiếm & thu thập' }).click();
+  const collected = await response;
   expect(collected.status()).toBe(200);
   const { data: collection } = await collected.json();
-  await expect(page).toHaveURL(new RegExp(`/research/${plan.requestId}$`));
-  await expect(
-    page.getByRole('heading', { name: 'Lập kế hoạch & Thu thập', level: 1 }),
-  ).toBeVisible();
+  expect(collection.sourceCount).toBeGreaterThan(0);
+  await expect(page).toHaveURL(new RegExp(`/research/${plan.requestId}/sources$`));
   await expect(page.getByRole('article')).toHaveCount(collection.sourceCount);
   await expect(
     page
@@ -92,7 +66,7 @@ test('Workflow 1 → Workflow 2 → refresh uses actual SQLite API, filters and 
     window.scrollTo(0, 0);
   });
   await page.screenshot({
-    path: '/tmp/ai-research-sources-desktop.png',
+    path: testInfo.outputPath('ai-research-sources-desktop.png'),
     fullPage: true,
     animations: 'disabled',
   });
@@ -105,10 +79,12 @@ test('Workflow 1 → Workflow 2 → refresh uses actual SQLite API, filters and 
   const sourceLink = page.getByRole('article').first().getByRole('link').first();
   await expect(sourceLink).toHaveAttribute('rel', 'noopener noreferrer');
   await page.goto('/');
-  await expect(page.getByRole('link', { name: input.topic, exact: true })).toBeVisible();
+  await expect(
+    page.locator('.ref-recent-list').getByRole('link', { name: input.topic }),
+  ).toBeVisible();
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Kiểm tra kết nối' }).click();
-  await expect(page.getByText('Backend đang hoạt động', { exact: true })).toBeVisible();
+  await expect(page.getByText('Máy chủ đang hoạt động', { exact: true })).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
 
@@ -116,16 +92,18 @@ test('Validation, backend 404, network error and empty source state', async ({ p
   await page.goto('/workflow-1');
   await page.getByRole('button', { name: 'Bắt đầu nghiên cứu' }).click();
   await expect(page).toHaveURL(/workflow-1$/);
-  await expect(page.locator('#topic')).toBeFocused();
+  await expect(page.getByLabel('Chủ đề nghiên cứu')).toBeFocused();
   await fillResearch(page);
-  await page.getByRole('button', { name: 'Xóa nội dung' }).click();
-  await expect(page.locator('#topic')).toHaveValue('');
-  await expect(page.locator('#goal')).toHaveValue('');
+  await page.reload();
+  await expect(page.getByLabel('Chủ đề nghiên cứu')).toHaveValue('');
+  await expect(page.getByLabel('Mục tiêu', { exact: true })).toHaveValue('');
   await page.goto('/research/nonexistent-id');
   await expect(page.getByRole('alert')).toContainText('Resource not found');
   await page.goto('/workflow-1');
   await fillResearch(page);
-  await page.route('**/api/research', (route) => route.abort('failed'));
+  await page.route('**/api/research', (route) =>
+    route.request().method() === 'POST' ? route.abort('failed') : route.continue(),
+  );
   await page.getByRole('button', { name: 'Bắt đầu nghiên cứu' }).click();
   await expect(page.getByRole('alert')).toContainText('Không thể kết nối backend');
   await page.unroute('**/api/research');
@@ -223,20 +201,23 @@ test('Validation, backend 404, network error and empty source state', async ({ p
   await expect(page.getByRole('status')).toContainText('Phân tích hoàn tất một phần');
 });
 
-test('Mobile drawer, responsive form and sources do not overflow', async ({ page, request }) => {
+test('Mobile drawer, responsive form and sources do not overflow', async ({
+  page,
+  request,
+}, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workflow-1');
-  await expect(page.getByRole('navigation', { name: 'Điều hướng workspace' })).not.toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeVisible();
   await page.getByRole('button', { name: 'Mở menu điều hướng' }).click();
-  await expect(page.getByRole('navigation', { name: 'Điều hướng workspace' })).toBeVisible();
-  await page.getByRole('button', { name: 'Đóng menu', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toBeVisible();
+  await page.getByRole('button', { name: 'Đóng menu điều hướng', exact: true }).click();
   await fillResearch(page);
-  await expect(page.locator('#topic')).toHaveAttribute('maxlength', '200');
+  await expect(page.getByLabel('Chủ đề nghiên cứu')).toHaveAttribute('required', '');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
   await page.screenshot({
-    path: '/tmp/ai-research-workflow1-mobile.png',
+    path: testInfo.outputPath('ai-research-workflow1-mobile.png'),
     fullPage: true,
     animations: 'disabled',
   });
@@ -249,7 +230,7 @@ test('Mobile drawer, responsive form and sources do not overflow', async ({ page
     true,
   );
   await page.screenshot({
-    path: '/tmp/ai-research-sources-mobile.png',
+    path: testInfo.outputPath('ai-research-sources-mobile.png'),
     fullPage: true,
     animations: 'disabled',
   });
@@ -277,7 +258,7 @@ test('Dashboard, source picker, settings, unknown route and tablet navigation', 
 }) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   for (const [route, heading] of [
-    ['/', 'Không chỉ tìm kiếm. Hãy khám phá.'],
+    ['/', /Chào mừng trở lại/],
     ['/sources', 'Nguồn tài liệu nghiên cứu'],
     ['/workflow-2', 'Lập kế hoạch & Thu thập'],
     ['/settings', 'Cài đặt không gian nghiên cứu'],
@@ -289,5 +270,8 @@ test('Dashboard, source picker, settings, unknown route and tablet navigation', 
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
   }
-  await expect(page.getByRole('link', { name: 'Quy trình nghiên cứu', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Mở menu điều hướng' }).click();
+  const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  await nav.getByText('Nghiên cứu', { exact: true }).click();
+  await expect(nav.getByRole('link', { name: 'Workflow (5 luồng)' })).toBeVisible();
 });

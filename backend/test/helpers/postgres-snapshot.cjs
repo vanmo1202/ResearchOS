@@ -9,5 +9,5 @@ async function snapshot(db,requestId){
 module.exports={snapshot};
 if(require.main===module){
  const db=require('../../src/config/database');
- db.getPool().query('BEGIN READ ONLY').then(()=>snapshot(db,process.argv[3])).then(r=>console.log(JSON.stringify(r))).catch(e=>{console.error(e.code||e.message);process.exitCode=1}).finally(()=>db.close());
+ db.transaction(tx=>snapshot(tx,process.argv[2]),{readOnly:true}).then(r=>console.log(JSON.stringify(r))).catch(e=>{console.error(e.code||e.message);process.exitCode=1}).finally(()=>db.close());
 }

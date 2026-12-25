@@ -117,7 +117,6 @@ test("WF01 six-stage worker persists multi-paragraph report and verifies every p
   assert.match(report.content, /Giải thích chuyên sâu/);
   const exporter = require("../src/services/run-export.service");
   const { unzipSync, strFromU8 } = require("fflate");
-  const { writeFile } = require("node:fs/promises");
   const docx = await exporter.exportReport(report.id, "docx");
   const xml = strFromU8(unzipSync(docx.buffer)["word/document.xml"]);
   assert.match(xml, /Dàn ý/);
@@ -129,17 +128,20 @@ test("WF01 six-stage worker persists multi-paragraph report and verifies every p
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const document = await getDocument({ data: new Uint8Array(pdf.buffer) })
     .promise;
-  let pdfText = "";
-  for (let i = 1; i <= document.numPages; i++)
-    pdfText += (await (await document.getPage(i)).getTextContent()).items
-      .map((item) => item.str)
-      .join(" ");
-  assert.match(pdfText, /Dàn ý/);
-  assert.match(pdfText, /restoring force/);
-  await document.destroy();
-  await writeFile("/tmp/wf01-quality-report.docx", docx.buffer);
-  await writeFile("/tmp/wf01-quality-report.pdf", pdf.buffer);
-  await writeFile("/tmp/wf01-quality-report.md", report.content);
+  try {
+    const pages = [];
+    for (let i = 1; i <= document.numPages; i++)
+      pages.push(
+        (await (await document.getPage(i)).getTextContent()).items
+          .map((item) => item.str)
+          .join(" "),
+      );
+    const pdfText = pages.join(" ").replace(/\s+/g, " ");
+    assert.match(pdfText, /Dàn ý/);
+    assert.match(pdfText, /restoring force/);
+  } finally {
+    await document.destroy();
+  }
   // A later verification retry must still refuse newly introduced prose.
   await db.run(
     "UPDATE report_versions SET content=content || E'\\nInvented claim [1]' WHERE id=$1",

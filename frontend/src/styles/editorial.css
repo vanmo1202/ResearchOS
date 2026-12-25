@@ -474,14 +474,6 @@ select {
   color: var(--on-forest);
   margin-top: 16px;
 }
-.studio-orbit {
-  width: 115%;
-  height: 100%;
-  min-height: 300px;
-  color: var(--sage);
-  align-self: center;
-  justify-self: center;
-}
 .studio-hero-caption {
   position: absolute;
   bottom: 22px;
@@ -570,28 +562,6 @@ select {
   border-radius: 16px;
   min-width: 0;
   overflow: hidden;
-}
-.studio-section-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 24px;
-}
-.studio-section-heading .studio-eyebrow {
-  margin-bottom: 8px;
-}
-.studio-section-heading h2 {
-  font-size: 27px;
-  line-height: 1.15;
-  letter-spacing: -0.5px;
-}
-.studio-section-heading p:not(.studio-eyebrow) {
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--muted-ink);
-  margin-top: 8px;
-  overflow-wrap: anywhere;
 }
 .studio-text-link {
   display: inline-flex;
@@ -808,29 +778,6 @@ select {
 .studio-dashboard-footer svg {
   margin-left: auto;
 }
-.studio-skeleton {
-  display: block;
-  background: var(--sage);
-  border-radius: 7px;
-  animation: studio-pulse 1.6s ease-in-out infinite;
-}
-.metric-skeleton {
-  width: 70px;
-  height: 42px;
-}
-.studio-recent-skeleton {
-  display: grid;
-  gap: 16px;
-  padding: 8px 24px 24px;
-}
-.studio-recent-skeleton > span {
-  height: 72px;
-}
-@keyframes studio-pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
 .auth-logo {
   color: var(--forest-800);
 }
@@ -1014,16 +961,6 @@ select {
   .studio-hero-copy > p:not(.studio-eyebrow) {
     max-width: 280px;
   }
-  .studio-orbit {
-    position: absolute;
-    right: -120px;
-    bottom: -110px;
-    width: 340px;
-    height: 340px;
-    min-height: 0;
-    opacity: 0.18;
-    pointer-events: none;
-  }
   .studio-hero-caption {
     display: none;
   }
@@ -1052,13 +989,6 @@ select {
   }
   .studio-metric > p {
     font-size: 12px;
-  }
-  .studio-section-heading {
-    padding: 22px 20px;
-    gap: 12px;
-  }
-  .studio-section-heading h2 {
-    font-size: 26px;
   }
   .studio-research-row {
     padding: 18px 20px;
@@ -1105,18 +1035,6 @@ select {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
-  }
-}
-
-@media (min-width: 641px) {
-  .studio-orbit {
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 48%;
-    height: 100%;
-    min-height: 0;
-    max-height: 420px;
   }
 }
 

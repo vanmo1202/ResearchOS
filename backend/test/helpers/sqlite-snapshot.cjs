@@ -1,4 +1,5 @@
 const { createHash } = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
 
 // Read the same committed metadata through either the app queue or a separate connection.
 async function snapshot(db, requestId) {
@@ -21,18 +22,13 @@ async function snapshot(db, requestId) {
 }
 
 async function readOnlySnapshot(databasePath, requestId) {
-  const sqlite3 = require('sqlite3');
-  const connection = await new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(databasePath, sqlite3.OPEN_READONLY, error => error ? reject(error) : resolve(db));
-  });
-  connection.configure('busyTimeout', 5000);
-  const query = method => (sql, params = []) => new Promise((resolve, reject) => {
-    connection[method](sql, params, (error, result) => error ? reject(error) : resolve(result));
-  });
+  const connection = new DatabaseSync(databasePath, { readOnly: true });
+  const query = method => (sql, params = []) => connection.prepare(sql)[method](...params);
   try {
+    connection.exec('PRAGMA busy_timeout = 5000');
     return await snapshot({ get: query('get'), all: query('all') }, requestId);
   } finally {
-    await new Promise((resolve, reject) => connection.close(error => error ? reject(error) : resolve()));
+    connection.close();
   }
 }
 

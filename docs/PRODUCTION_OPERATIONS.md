@@ -39,6 +39,10 @@ Không bỏ phần pipe rồi in toàn bộ config khi có overrides chứa inli
 
 ## Backup / restore
 
+Dùng `scripts/ops/backup-postgres.sh` và bản sao PDF nhất quán cho dữ liệu ResearchOS hiện hành. Phần SQLite bên dưới dành cho bản sao lịch sử trước cutover và n8n dùng SQLite; chỉ chạy trên bản sao đã được operator xác minh.
+
+### Bản sao SQLite lịch sử và n8n
+
 Yêu cầu Python >=3.10, sqlite3 chuẩn và GnuPG >=2.2. Không cần Gemini/Tavily keys. `scripts/ops/backup.py` không có lệnh điều khiển Docker, không tìm đọc volumes thật tự động, không xóa source và không restore vào đường dẫn đã tồn tại.
 
 SQLite backup API đọc committed WAL và tạo standalone DB; **không copy một mình file .db**. Để có nhất quán giữa hai DB và PDF files, operator phải chặn writes và drain workers/n8n trước hoặc tạo coordinated offline filesystem snapshot. `--quiesced` là attestation của operator, script không chứng minh writers đã dừng. Một online DB snapshot riêng không tạo atomic snapshot toàn bộ volumes. Không dừng container trong nhiệm vụ hiện tại.
@@ -78,7 +82,7 @@ Restore drill:
 
 Inventory image digest, version binary, schema và external storage của mỗi instance; tag latest không đủ. Xem advisory chính thức n8n, release notes và migration notes. n8n 2.46.1 đã được smoke ở audit trước, không tự coi là latest/sạch mọi CVE. Chuyển 2.0.3 → candidate mới cần thử trên bản sao data và key; inventory community/custom nodes, Python/JS runners và breaking changes.
 
-Node22 maintenance LTS có hạn hỗ trợ; ưu tiên patch mới của dòng hỗ trợ hiện tại hoặc Node24 sau compatibility suite, sqlite native bindings và PDF worker smoke. nginx/Alpine cần bản supported + image scan, không chỉ npm audit. Hai Dockerfile hardening nhận base bằng digest thay vì tự đổi Dockerfile cũ. Lưu SBOM/CVE scan, provenance, digest, lockfile và build/test logs trong release record.
+Node22 maintenance LTS có hạn hỗ trợ; ưu tiên patch mới của dòng hỗ trợ hiện tại hoặc Node24 sau compatibility suite, bộ fixture import lịch sử và PDF worker smoke. nginx/Alpine cần bản supported + image scan, không chỉ npm audit. Hai Dockerfile hardening nhận base bằng digest thay vì tự đổi Dockerfile cũ. Lưu SBOM/CVE scan, provenance, digest, lockfile và build/test logs trong release record.
 
 Rollback không phải đổi image cũ trên DB đã migrate. Giữ backup pre-upgrade đã restore-verified, image digest trước và compose/env non-secret version. Trong maintenance window được duyệt: chặn writes, restore vào **volumes mới**, boot image cũ trên schema cũ, xác nhận rồi chuyển ingress; giữ volume lỗi để điều tra. Không chạy downgrade migrations mù hoặc làm mất writes sau cutover: cần quyết định data reconciliation/RPO trước.
 
@@ -86,4 +90,4 @@ Rollback không phải đổi image cũ trên DB đã migrate. Giữ backup pre-
 
 `scripts/ops/monitor.py --project NAME` chỉ đọc Docker labels/status/health/restarts/OOM, JSON và exit1 nếu thiếu/unhealthy service. Có thể thêm `--backup-file /srv/backups/LAST.gpg --max-backup-age-hours 24 --data-directory /srv/researchos --min-free-bytes 2147483648` để báo stale/missing backup và thiếu disk; mtime chỉ là freshness, không chứng minh archive restore được. Chạy bằng host timer/monitoring user có quyền Docker được kiểm soát; Docker socket quyền cao, không expose qua HTTP. Không in env hoặc credentials. Edge healthcheck là nginx config check, **không thay TLS request thực tế**.
 
-Operator phải cấu hình probe HTTPS bên ngoài bằng CA và client cert, certificate expiry/renewal, auth availability, disk free/inodes, backup freshness/offsite/restore age, SQLite busy/WAL growth, queue depth/oldest lease, worker heartbeat, process restarts/OOM và provider budget alerts. Chưa có exporter usage/quota vì ledger chưa được triển khai; không báo dashboard cost chính xác từ ước lượng. Log rotation 10 MiB x3/service; không log prompts/keys/PDF content. Việc gửi alert hoặc cài systemd/cron chưa được thực hiện.
+Operator phải cấu hình probe HTTPS bên ngoài bằng CA và client cert, certificate expiry/renewal, auth availability, disk free/inodes, backup freshness/offsite/restore age, PostgreSQL connections/locks và dung lượng WAL, SQLite WAL nếu n8n dùng SQLite, queue depth/oldest lease, worker heartbeat, process restarts/OOM và provider budget alerts. Chưa có exporter usage/quota vì ledger chưa được triển khai; không báo dashboard cost chính xác từ ước lượng. Log rotation 10 MiB x3/service; không log prompts/keys/PDF content. Việc gửi alert hoặc cài systemd/cron chưa được thực hiện.

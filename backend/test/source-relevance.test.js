@@ -1,9 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-process.env.RESEARCH_DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'source-relevance-')), 'test.sqlite');
 Object.assign(process.env, { MOCK_LLM: 'true', MOCK_SEARCH: 'false', MOCK_RAG: 'true', MOCK_REPORT: 'true',
     TAVILY_API_KEY: 'synthetic-no-real-key', HTTP_RETRY_COUNT: '0' });
 const db = require('../src/config/database');

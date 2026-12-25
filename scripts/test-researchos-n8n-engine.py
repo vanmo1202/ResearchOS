@@ -13,7 +13,7 @@ for src in sorted(pathlib.Path('n8n/workflows/researchos-realigned').glob('WF*.j
  w=json.loads(src.read_text());wf=src.name[:4];w['id']='Test'+wf;w['name']='ISOLATED TEST '+wf;w['active']=False
  body={'requestId':context['requestId'],'idempotencyKey':'engine-'+wf+'-'+nonce,'options':{'orchestration':'n8n','searchMore':False}}
  if wf=='WF02':body={'documentId':context['documentId'],'jobId':context['jobId']}
- if wf=='WF03':body={'requestId':context['requestId'],'chatId':context['chatId'],'content':'No supporting evidence available','clientToken':'engine-chat-'+nonce}
+ if wf=='WF03':body={'requestId':context['requestId'],'chatId':context['chatId'],'content':'What determines the period of simple harmonic motion?','clientToken':'engine-chat-'+nonce}
  first=w['nodes'][0];target=w['connections'][first['name']]['main'][0];first.update(type='n8n-nodes-base.manualTrigger',typeVersion=1,parameters={})
  fixture={'id':'fixture-'+wf,'name':'Fixture Input','type':'n8n-nodes-base.code','typeVersion':2,'position':[100,-200],'parameters':{'jsCode':'return [{json:'+json.dumps({'body':body})+'}];'}}
  w['nodes'].append(fixture);w['connections'][first['name']]={'main':[[{'node':'Fixture Input','type':'main','index':0}]]};w['connections']['Fixture Input']={'main':[target]}

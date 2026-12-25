@@ -172,7 +172,7 @@ export default function ActivityPage() {
     <section className="ref-subpage analytics-page">
       <div className="ref-page-heading">
         <div>
-          <p className="ref-eyebrow">RESEARCHOS / THỐNG KÊ</p>
+          <p className="ref-eyebrow">RESEARCHAUTOMATION / THỐNG KÊ</p>
           <h1>Thống kê nghiên cứu</h1>
           <p>Dữ liệu tài khoản · Asia/Ho_Chi_Minh</p>
         </div>

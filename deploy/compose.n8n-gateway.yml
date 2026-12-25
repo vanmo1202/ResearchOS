@@ -1,0 +1,35 @@
+name: ai-research-agent-gateway
+
+services:
+  gateway:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    entrypoint: [nginx]
+    command: [-g, "daemon off;"]
+    user: "101:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    mem_limit: 64m
+    pids_limit: 32
+    restart: unless-stopped
+    ports: ["127.0.0.1:3001:8080"]
+    volumes:
+      - type: bind
+        source: ./nginx/n8n-gateway.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [browser_proxy]
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+
+networks:
+  browser_proxy:
+    external: true
+    name: ai-research-agent_browser_proxy

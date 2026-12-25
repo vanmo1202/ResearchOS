@@ -17,10 +17,14 @@ function loadSecretFiles(env = process.env) {
     }
   }
 }
+// Nạp cấu hình cho tiến trình; test và chế độ tắt dotenv dùng biến môi trường đã cấp.
 function loadEnvironment() {
   // Test runners and isolated smoke processes must never inherit repository .env secrets.
-  if (!(process.env.NODE_TEST_CONTEXT || process.env.NODE_ENV === "test" ||
-      process.env.RESEARCH_LOAD_ENV === "false")) {
+  if (!(
+    process.env.NODE_TEST_CONTEXT ||
+    process.env.NODE_ENV === "test" ||
+    process.env.RESEARCH_LOAD_ENV === "false"
+  )) {
     require("dotenv").config({
       path: path.join(__dirname, "../../.env"),
       quiet: true,

@@ -32,7 +32,7 @@ Chức năng hiện có gồm tài khoản/session/user ownership, nghiên cứu
 
 ## Cấu hình và Docker
 
-Node22–24, PostgreSQL18 theo Compose và Docker Compose phù hợp với cấu hình hiện có. Các file `.env.example`, `backend/.env.example`, `deploy/release.env.example` là mẫu không chứa secret thật. Đặt secret trong file riêng được ignore; không commit `.env`, key hoặc dump.
+Backend hỗ trợ Node 22.13 đến 24, frontend yêu cầu Node từ 22.12 và Compose dùng PostgreSQL 18. Dùng `deploy/release.env.example` làm mẫu biến cấu hình release và xem [runbook](docs/PRODUCTION_OPERATIONS.md) để cấu hình secret ngoài Git.
 
 Backend/Worker phải cùng PGHOST/PGPORT/PGDATABASE/PGUSER. Dùng `PGPASSWORD_FILE` cho mật khẩu; PostgreSQL có persistent volume và healthcheck, không cần publish port ra Internet. Chỉ sử dụng cấu hình sau khi xác định đúng project/volumes và backup hiện có.
 
@@ -52,9 +52,9 @@ Quy trình operator cho **deployment đã được phê duyệt**, không phải
  docker compose -p ai-research-agent up -d backend worker frontend
 ```
 
-Migration service dùng version/checksum tracking; không edit migration đã áp dụng. Source có001–004; production cần004 trước WF05. Không dùng `down -v`, không reset volume, không chạy SQLite import để khởi động. Production TLS/mTLS, networks, release config và rollback: [operations runbook](docs/PRODUCTION_OPERATIONS.md), [PostgreSQL deployment/backup/rollback](docs/POSTGRESQL_MIGRATION_REPORT.md). Không trộn production/development project và volumes.
+Migration service theo dõi phiên bản và checksum. Source có migration 001–004, trong đó WF05 cần migration 004. Giữ nguyên volume và tách dữ liệu production khỏi dữ liệu development. Xem [runbook vận hành](docs/PRODUCTION_OPERATIONS.md) và [quy trình PostgreSQL, backup và rollback](docs/n8n-redesign/BACKEND_DEPLOYMENT_RUNBOOK.md).
 
-Local development: cài dependencies bằng `npm ci` trong backend/frontend, cấu hình PostgreSQL test/dev riêng và env theo mẫu. Chạy `npm --prefix backend run db:migrate` trên DB đã chọn, rồi `npm --prefix backend start`, `npm --prefix backend run worker` và `npm --prefix frontend run dev` trong các terminal riêng. Không dùng DB production làm môi trường thử.
+Local development: cài dependencies bằng `npm ci` trong backend/frontend. Đặt `PGHOST`, `PGPORT`, `PGDATABASE` và `PGUSER` trỏ đến PostgreSQL dev riêng. Chạy `npm --prefix backend run db:migrate` trên database dev, rồi chạy `npm --prefix backend start`, `npm --prefix backend run worker` và `npm --prefix frontend run dev` ở các terminal riêng.
 
 ## Năm workflow chính thức
 
@@ -68,7 +68,7 @@ Local development: cài dependencies bằng `npm ci` trong backend/frontend, c�
 
 Năm export inactive; 14JSON legacy đã gỡ khỏi source, không tự xóa workflow trong n8n database/Cloud. Inbound Header Auth và outbound X-Internal-Api-Key dùng hai secret riêng qua credential system. Cần active INTERNAL_RESEARCH_USER_ID đúng ownership. Self-hosted cùng network dùng Backend Docker URL; Cloud phải có secured HTTPS gateway allowlist. Không public toàn bộ Internal API.
 
-Xem [Cloud/self-hosted setup](docs/n8n-redesign/CLOUD_SETUP.md), [API integration](docs/n8n-redesign/INTEGRATION_REPORT.md), [legacy replacement và rollback](docs/n8n-redesign/FINAL_WORKFLOW_REPLACEMENT.md). Không Publish lịch hoặc gọi provider live trước khi operator hoàn tất readiness checklist.
+Đối chiếu các điều kiện cấu hình Cloud và self-hosted, xác thực, lịch và rollback trong [runbook triển khai Backend và n8n](docs/n8n-redesign/BACKEND_DEPLOYMENT_RUNBOOK.md) và [ma trận tương thích API](docs/n8n-redesign/BACKEND_WORKFLOW_COMPATIBILITY.md) trước khi publish.
 
 ## APIs, authentication và vận hành
 
@@ -76,14 +76,14 @@ Public APIs yêu cầu session; write requests giữ Origin/CSRF checks. Interna
 
 - [Research Run/Jobs/Progress/Retry/Cancel/Reports](docs/FLOW_V2_API.md)
 - [PDF, Chat, RAG và Agent Memory](docs/knowledge-workspace.md)
-- [Schedule API, quotas và idempotency](docs/n8n-redesign/INTEGRATION_REPORT.md)
+- [Schedule API, quotas và idempotency](docs/n8n-redesign/BACKEND_WORKFLOW_COMPATIBILITY.md)
 - [Security hardening](docs/PRODUCTION_HARDENING_REPORT.md)
 
-Health `/health/ready` hiện chỉ kiểm tra PostgreSQL và migration002; phải đối chiếu ledger004 và deployed code riêng trước WF05.
+Health `/health/ready` kiểm tra kết nối PostgreSQL và đối chiếu checksum của toàn bộ migration đi kèm bản phát hành. Kiểm tra thêm automation user, schedule ID và quyền webhook trước khi kích hoạt WF05.
 
 ## Kiểm thử
 
-Dùng PostgreSQL test database riêng theo [test checklist](docs/n8n-redesign/TEST_CHECKLIST.md); test preload tách schemas, không dùng production fixtures. Không gọi Gemini/Tavily thật trong regression.
+Dùng PostgreSQL test database riêng với tên bắt đầu bằng `researchos_test_`. Test preload tạo schema riêng cho từng file. Đặt `RESEARCH_LOAD_ENV=false`, `MOCK_LLM=true` và `MOCK_SEARCH=true` như trong [workflow kiểm thử CI](.github/workflows/production-readiness.yml).
 
 ```sh
 # Chạy khi PG* trỏ tới database test được phép
@@ -96,7 +96,7 @@ Bằng chứng phiên integration:166Backend tests và8isolated n8n engine scena
 
 ## Tài liệu khôi phục và audit
 
-Giữ [migration progress](docs/POSTGRESQL_MIGRATION_PROGRESS.md), [migration report](docs/POSTGRESQL_MIGRATION_REPORT.md), inventories/manifests/checksums trong `docs/database/`, và lịch sử migrations offline. Không xóa SQLite backups, PostgreSQL dumps, PDF storage hoặc n8n volumes. Báo cáo/tài liệu cũ chỉ được gỡ sau durable backup SHA-256; danh mục KEEP/UPDATE/DELETE/ARCHIVE và vị trí backup ở readiness report.
+Backup hiện hành dùng PostgreSQL và bản sao PDF tương ứng. Công cụ import SQLite, inventory và fixture lịch sử hỗ trợ đọc hoặc kiểm chứng bản sao trước cutover. Chúng dùng SQLite tích hợp trong Node hoặc thư viện chuẩn Python, chỉ chạy khi được gọi rõ ràng. Giữ riêng backup của n8n theo database mà instance n8n sử dụng. [Runbook backup và khôi phục](docs/PRODUCTION_OPERATIONS.md#backup--restore) · [Runbook triển khai và rollback](docs/n8n-redesign/BACKEND_DEPLOYMENT_RUNBOOK.md)
 
 ## Frontend ResearchOS
 

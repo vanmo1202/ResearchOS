@@ -19,7 +19,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node tests/start-backend.cjs',
+      command: 'node --test tests/start-backend.cjs',
       url: 'http://localhost:4300/health',
       env: {
         PORT: '4300',

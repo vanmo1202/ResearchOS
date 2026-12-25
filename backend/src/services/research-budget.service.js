@@ -1,5 +1,13 @@
-// Per-run hard limits include failed requests and manual retries. Sequential calls only.
-const profiles = {
+/**
+ * Bảng hạn mức cứng (hard budget) cho từng lượt chạy nghiên cứu 6 giai đoạn theo độ dài đầu ra
+ * (`short`, `medium`, `long`).
+ *
+ * Ghi chú:
+ * - Giới hạn bao gồm cả request thất bại lẫn các lần thử lại thủ công (retry).
+ * - Dùng cho cả worker thực thi và chính sách retry.
+ */
+
+const BUDGET_PROFILES = {
   short: {
     searchCalls: 5,
     llmCalls: 16,
@@ -28,7 +36,15 @@ const profiles = {
     targetWords: [2500, 4000],
   },
 };
+
+/**
+ * Trả về cấu hình ngân sách tương ứng với `outputLength` của nghiên cứu (mặc định `medium`).
+ *
+ * @param {{ outputLength?: string }} input - Snapshot đầu vào của lượt chạy.
+ * @returns {object} Hồ sơ hạn mức tìm kiếm, gọi LLM và kích thước báo cáo.
+ */
 function budgetFor(input = {}) {
-  return profiles[input.outputLength] || profiles.medium;
+  return BUDGET_PROFILES[input.outputLength] || BUDGET_PROFILES.medium;
 }
+
 module.exports = { budgetFor };
