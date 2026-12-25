@@ -1,13 +1,32 @@
-const { db, research: ownedResearch, hash, normalize } = require("./common");
+/**
+ * Quản lý phạm vi nghiên cứu và truy xuất ngữ cảnh từ kết quả WF01 (chỉ đọc).
+ *
+ * Nhiệm vụ chính:
+ * - Kiểm tra câu hỏi có thuộc phạm vi nghiên cứu đang chọn hay không (guard) trước khi gọi AI.
+ * - Nạp đề bài, câu hỏi nghiên cứu, trạng thái lượt chạy (completed/partial/running) từ PostgreSQL.
+ * - Truy xuất các đoạn liên quan từ source_chunks_v2, analysis_versions, report_versions và legacy reports.
+ * - Tái xác minh bản ghi nguồn (resolve) trong transaction trước khi lưu trích dẫn vào tin nhắn.
+ * - Không bao giờ chấp nhận nguồn provider='mock' hoặc nguồn ngoài chủ sở hữu làm trích dẫn thật.
+ */
+
+const { db, research: ownedResearch, hash } = require("./common");
 const topical = require("../services/source-relevance.service");
 const { isResearchUrl } = require("../services/source-quality.service");
-const realSource = (s) => s.provider === "tavily" && isResearchUrl(s.url);
 const { followupIntent, fold } = require("./unified-routing");
+const { expandSearchTerms } = require("./retrieval");
+
 const REFUSAL =
   "Chat này chỉ hỗ trợ nghiên cứu đang chọn. Hãy đặt câu hỏi liên quan hoặc chọn nghiên cứu khác.";
-// Concept families bridge bilingual terminology and related mechanisms, rather than
-// requiring the research title to be repeated verbatim in every question.
-const families = [
+
+const MAX_RESEARCH_QUESTIONS = 12;
+const MAX_ANALYSIS_GAPS = 8;
+const MAX_REPORT_PASSAGE_CHARS = 5000;
+const MIN_REPORT_PASSAGE_CHARS = 12;
+const MAX_TRUSTED_REPORT_REFS = 40;
+
+// Các họ khái niệm song ngữ giúp kết nối thuật ngữ liên quan mà không đòi hỏi lặp nguyên văn tiêu đề.
+// Lưu ý: Không gộp chung các lĩnh vực khác bản chất (ví dụ: vật lý và tài chính).
+const CONCEPT_FAMILIES = [
   [
     "harmonicmotion",
     "springmass",
@@ -19,6 +38,8 @@ const families = [
     "luc phuc hoi",
     "chu ky",
     "tan so",
+    "bien do",
+    "co nang",
     "frequency",
     "oscillation",
     "physics",
@@ -37,6 +58,8 @@ const families = [
     "llm",
     "chatbot",
     "transformer",
+    "deep learning",
+    "hoc sau",
   ],
   [
     "react",
@@ -56,6 +79,9 @@ const families = [
     "index",
     "chi muc",
     "phan mem",
+    "bao mat",
+    "cybersecurity",
+    "authentication",
   ],
   [
     "renewableenergy",
@@ -66,6 +92,11 @@ const families = [
     "photovoltaic",
     "dien mat troi",
     "energy",
+    "energy storage",
+    "luu tru nang luong",
+    "bess",
+    "pin luu tru",
+    "thuy dien tich nang",
   ],
   [
     "inflation",
@@ -83,84 +114,203 @@ const families = [
   ["education", "university", "giang day", "teaching", "learning", "sinh vien"],
   ["frenchrevolution", "history", "chien tranh", "war", "revolution"],
   ["health", "suc khoe", "benh", "disease", "medicine", "medical"],
+  [
+    "math",
+    "toan hoc",
+    "calculus",
+    "giai tich",
+    "dao ham",
+    "tich phan",
+    "xac suat",
+    "probability",
+    "thong ke",
+    "statistics",
+  ],
 ];
-const contains = (value, term) => ` ${value} `.includes(` ${term} `);
-function guard(question, study, history = []) {
-  const q = topical.canonical(question),
-    scope = topical.canonical([study.topic, study.goal, ...(study.questions || [])].join(" "));
-  const qFamilies = families
-    .map((terms, i) => (terms.some((t) => contains(q, t)) ? i : -1))
-    .filter((i) => i >= 0);
-  const scopeFamilies = families
-    .map((terms, i) => (terms.some((t) => contains(scope, t)) ? i : -1))
-    .filter((i) => i >= 0);
-  const agreement = topical.match(
-    question,
-    topical.profile({ topic: study.topic, scope: study.questions?.join(" "), goal: study.goal }),
-  ).relevant;
-  const expansion = qFamilies.some(
-    (i) =>
-      scopeFamilies.includes(i) ||
-      (i === 1 && scopeFamilies.includes(2)) ||
-      (i === 2 && scopeFamilies.includes(1)),
-  );
-  const freeTask =
-    /viet (bai )?tho|tho tinh|tam su|ke chuyen cuoi|love poem|tell (me )?a joke/.test(
-      fold(question),
-    );
-  if (freeTask && !agreement) return "unrelated";
-  if (qFamilies.length && scopeFamilies.length && !expansion && !agreement) return "unrelated";
-  if (agreement || expansion) return "related";
-  const generic =
-    /^(giai thich (ro|them)|cho (toi )?vi du|phan tich (uu|nhuoc)|co bang chung|nguon nao|ket luan|tom tat|explain (this|the conclusion)|which sources|what evidence)/.test(
-      fold(question),
-    );
-  if (generic && !qFamilies.length) return "related";
-  if (
-    followupIntent(fold(question)) &&
-    !qFamilies.length &&
-    history.some((m) => m.research?.scopeVerdict === "related")
-  )
-    return "related";
-  return "uncertain"; // Semantic decision is combined with synthesis, never lexical rejection.
+
+const FREE_OFFTOPIC_TASK_PATTERN =
+  /viet (bai )?tho|tho tinh|tam su|ke chuyen cuoi|love poem|tell (me )?a joke/;
+
+const GENERIC_STUDY_QUESTION_PATTERN =
+  /^(giai thich (ro|them)|cho (toi )?vi du|phan tich (uu|nhuoc)|co bang chung|nguon nao|ket luan|tom tat|explain (this|the conclusion)|which sources|what evidence)/;
+
+const GAP_OR_COVERAGE_QUESTION_PATTERN =
+  /bang chung.*(thieu|chua)|con thieu|gap|missing|coverage|tin cay|xac minh|partial/;
+
+/**
+ * Kiểm tra nguồn có phải nguồn web thật từ Tavily với URL nghiên cứu hợp lệ hay không.
+ *
+ * @param {object} source - Bản ghi nguồn cần kiểm tra.
+ * @returns {boolean} true nếu là nguồn nghiên cứu thật.
+ */
+function isRealResearchSource(source) {
+  return Boolean(source && source.provider === "tavily" && isResearchUrl(source.url));
 }
-// Nạp đề bài thuộc owner và dữ liệu nghiên cứu để xác định phạm vi hội thoại.
-async function load(id, owner) {
-  const row = await ownedResearch(id, owner);
-  const run = await db.get(
-    "SELECT id FROM research_runs WHERE request_id=$1 ORDER BY created_at DESC,legacy_position DESC LIMIT 1",
-    [id],
+
+/**
+ * Kiểm tra chuỗi đã chuẩn hóa có chứa trọn vẹn một cụm từ hay không.
+ */
+function containsWholeTerm(normalizedText, term) {
+  return ` ${normalizedText} `.includes(` ${term} `);
+}
+
+/**
+ * Tìm danh sách chỉ số họ khái niệm (CONCEPT_FAMILIES) xuất hiện trong văn bản chuẩn hóa.
+ */
+function detectConceptFamilies(canonicalText) {
+  const matchedIndices = [];
+  for (let i = 0; i < CONCEPT_FAMILIES.length; i++) {
+    const terms = CONCEPT_FAMILIES[i];
+    if (terms.some((term) => containsWholeTerm(canonicalText, term))) {
+      matchedIndices.push(i);
+    }
+  }
+  return matchedIndices;
+}
+
+/**
+ * Kiểm tra câu hỏi có nằm trong phạm vi nghiên cứu đang chọn hay không.
+ * Trả về 3 trạng thái:
+ * - "related": chắc chắn liên quan (cho phép xử lý bình thường).
+ * - "unrelated": chắc chắn lạc đề hoặc tác vụ tự do không liên quan (từ chối ngay không tốn AI).
+ * - "uncertain": chưa chắc chắn về mặt từ vựng (sẽ để bước AI kiểm tra ngữ nghĩa quyết định).
+ *
+ * @param {string} question - Câu hỏi của người dùng.
+ * @param {object} study - Thông tin nghiên cứu từ hàm load().
+ * @param {Array<object>} history - Lịch sử tin nhắn đã hoàn tất.
+ * @returns {"related" | "unrelated" | "uncertain"}
+ */
+function guard(question, study, history = []) {
+  const canonicalQuestion = topical.canonical(question);
+  const scopeText = [study.topic, study.goal, ...(study.questions || [])].join(" ");
+  const canonicalScope = topical.canonical(scopeText);
+
+  const questionFamilies = detectConceptFamilies(canonicalQuestion);
+  const scopeFamilies = detectConceptFamilies(canonicalScope);
+
+  const lexicalProfile = topical.profile({
+    topic: study.topic,
+    scope: study.questions?.join(" "),
+    goal: study.goal,
+  });
+  const hasLexicalAgreement = topical.match(question, lexicalProfile).relevant;
+
+  // Cho phép mở rộng tự nhiên giữa nhóm AI (index 1) và Kỹ thuật phần mềm/Thuật toán (index 2)
+  const hasFamilyOverlap = questionFamilies.some(
+    (familyIndex) =>
+      scopeFamilies.includes(familyIndex) ||
+      (familyIndex === 1 && scopeFamilies.includes(2)) ||
+      (familyIndex === 2 && scopeFamilies.includes(1)),
   );
-  const planned =
-    run &&
-    (await db.get(
-      "SELECT output_json FROM stage_jobs WHERE run_id=$1 AND stage='planning' AND status='succeeded' ORDER BY legacy_position DESC LIMIT 1",
-      [run.id],
-    ));
-  const legacy = await db.all(
-    "SELECT DISTINCT research_question FROM plans WHERE request_id=$1 LIMIT 12",
-    [id],
+
+  const foldedQuestion = fold(question);
+
+  // Tác vụ giải trí/tự do ngoài nghiên cứu bị từ chối ngay nếu không khớp đề tài
+  if (FREE_OFFTOPIC_TASK_PATTERN.test(foldedQuestion) && !hasLexicalAgreement) {
+    return "unrelated";
+  }
+
+  // Nếu câu hỏi rơi rõ vào họ khái niệm khác hoàn toàn với họ của đề tài → từ chối sớm
+  if (
+    questionFamilies.length > 0 &&
+    scopeFamilies.length > 0 &&
+    !hasFamilyOverlap &&
+    !hasLexicalAgreement
+  ) {
+    return "unrelated";
+  }
+
+  if (hasLexicalAgreement || hasFamilyOverlap) {
+    return "related";
+  }
+
+  // Các câu hỏi chung về kết luận/bằng chứng/ví dụ không nêu lĩnh vực ngoại lai
+  if (GENERIC_STUDY_QUESTION_PATTERN.test(foldedQuestion) && questionFamilies.length === 0) {
+    return "related";
+  }
+
+  // Câu hỏi tiếp nối sau một lượt đã xác nhận liên quan
+  const hasRelatedHistory = history.some((message) => message.research?.scopeVerdict === "related");
+  if (followupIntent(foldedQuestion) && questionFamilies.length === 0 && hasRelatedHistory) {
+    return "related";
+  }
+
+  // Không bác bỏ máy móc khi chỉ thiếu trùng từ khóa: chuyển sang đánh giá ngữ nghĩa cùng bước trả lời
+  return "uncertain";
+}
+
+/**
+ * Nạp thông tin đề bài, câu hỏi nghiên cứu và trạng thái mới nhất của lượt chạy WF01 (chỉ đọc).
+ *
+ * @param {string} requestId - ID yêu cầu nghiên cứu.
+ * @param {string} ownerId - ID chủ sở hữu (bắt buộc kiểm tra phân quyền).
+ * @returns {Promise<object>} Đối tượng study dùng cho guard(), retrieve() và prompt AI.
+ */
+async function load(requestId, ownerId) {
+  const requestRow = await ownedResearch(requestId, ownerId);
+
+  const latestRun = await db.get(
+    "SELECT id, status FROM research_runs WHERE request_id=$1 ORDER BY created_at DESC, legacy_position DESC LIMIT 1",
+    [requestId],
   );
-  const plan = planned ? JSON.parse(planned.output_json)?.plan : null;
+
+  let plannedJob = null;
+  let latestAnalysis = null;
+  let latestReport = null;
+
+  if (latestRun) {
+    [plannedJob, latestAnalysis, latestReport] = await Promise.all([
+      db.get(
+        "SELECT output_json FROM stage_jobs WHERE run_id=$1 AND stage='planning' AND status='succeeded' ORDER BY legacy_position DESC LIMIT 1",
+        [latestRun.id],
+      ),
+      db.get(
+        "SELECT coverage_status FROM analysis_versions WHERE run_id=$1 ORDER BY legacy_position DESC LIMIT 1",
+        [latestRun.id],
+      ),
+      db.get(
+        "SELECT status FROM report_versions WHERE run_id=$1 ORDER BY legacy_position DESC LIMIT 1",
+        [latestRun.id],
+      ),
+    ]);
+  }
+
+  const legacyPlans = await db.all(
+    "SELECT DISTINCT research_question FROM plans WHERE request_id=$1 LIMIT $2",
+    [requestId, MAX_RESEARCH_QUESTIONS],
+  );
+
+  const plan = plannedJob ? JSON.parse(plannedJob.output_json)?.plan : null;
+  const planQuestions = (plan?.researchQuestions || []).map((item) =>
+    typeof item === "string" ? item : item.question,
+  );
+  const mergedQuestions = [
+    ...new Set([...planQuestions, ...legacyPlans.map((row) => row.research_question)]),
+  ]
+    .filter(Boolean)
+    .slice(0, MAX_RESEARCH_QUESTIONS);
+
   return {
-    id,
-    topic: row.topic,
-    goal: row.goal,
-    scope: row.scope,
-    runId: run?.id || null,
-    questions: [
-      ...new Set([
-        ...(plan?.researchQuestions || []).map((q) => (typeof q === "string" ? q : q.question)),
-        ...legacy.map((q) => q.research_question),
-      ]),
-    ]
-      .filter(Boolean)
-      .slice(0, 12),
+    id: requestId,
+    topic: requestRow.topic,
+    goal: requestRow.goal,
+    scope: requestRow.scope,
+    runId: latestRun?.id || null,
+    runStatus: latestRun?.status || requestRow.status || "created",
+    coverageStatus: latestAnalysis?.coverage_status || null,
+    reportStatus: latestReport?.status || null,
+    questions: mergedQuestions,
     plan: plan ? { searchQueries: (plan.searchQueries || []).slice(0, 4) } : null,
   };
 }
-function sourceContext(row) {
-  if (!realSource(row)) return null;
+
+/**
+ * Chuẩn hóa đoạn nguồn thu thập (source_chunks_v2) sang định dạng ngữ cảnh chat.
+ */
+function buildSourceContext(row) {
+  if (!isRealResearchSource(row)) {
+    return null;
+  }
   return {
     kind: "source",
     recordType: "run_source",
@@ -173,18 +323,30 @@ function sourceContext(row) {
     url: row.url,
     versionHash: hash(row.content + row.content_hash + row.url),
     retrievedAt: row.collected_at,
+    verificationStatus: "unverified",
   };
 }
-function evidenceContext(row) {
-  if (!realSource(row)) return null;
-  const e = typeof row.item === "string" ? JSON.parse(row.item) : row.item;
-  if (
-    typeof e.originalQuote !== "string" ||
-    !e.originalQuote.trim() ||
-    !row.content.includes(e.originalQuote)
-  )
+
+/**
+ * Chuẩn hóa một mục bằng chứng (analysis_versions.evidence_json) sang định dạng ngữ cảnh chat.
+ * Chỉ chấp nhận mục có originalQuote nằm thật trong nội dung source_chunks_v2.
+ */
+function buildEvidenceContext(row) {
+  if (!isRealResearchSource(row)) {
     return null;
-  const text = `${e.evidenceText || ""}\nTrích nguồn: ${e.originalQuote}\nĐánh giá: ${e.verificationStatus || "unverified"}; ${e.reason || ""}`;
+  }
+  const item = typeof row.item === "string" ? JSON.parse(row.item) : row.item;
+  if (
+    typeof item.originalQuote !== "string" ||
+    !item.originalQuote.trim() ||
+    !row.content.includes(item.originalQuote)
+  ) {
+    return null;
+  }
+
+  const verificationStatus = item.verificationStatus || "unverified";
+  const formattedText = `${item.evidenceText || ""}\nTrích nguồn: ${item.originalQuote}\nĐánh giá: ${verificationStatus}; ${item.reason || ""}`;
+
   return {
     kind: "evidence",
     recordType: "run_evidence",
@@ -192,14 +354,20 @@ function evidenceContext(row) {
     runId: row.run_id,
     sourceId: row.source_version_id,
     referenceId: `${row.analysis_id}:${row.ordinal}`,
-    content: text,
+    content: formattedText,
     title: row.title,
     url: row.url,
-    versionHash: hash(text + row.content_hash),
-    verificationStatus: e.verificationStatus || "unverified",
+    versionHash: hash(formattedText + row.content_hash),
+    verificationStatus,
   };
 }
-function reportContext(row) {
+
+/**
+ * Chuẩn hóa một đoạn văn từ báo cáo nghiên cứu (report_versions hoặc reports legacy).
+ * Luôn gắn rõ trạng thái báo cáo (draft / verified / legacy) để AI không nhầm bản nháp là đã xác minh.
+ */
+function buildReportContext(row) {
+  const isVerifiedReport = row.status === "verified" || row.status === "final";
   return {
     kind: "source",
     recordType: "run_report",
@@ -208,12 +376,22 @@ function reportContext(row) {
     content: row.passage,
     title: `Báo cáo nghiên cứu (${row.status})`,
     reportStatus: row.status,
+    verificationStatus: isVerifiedReport ? "verified" : "draft",
     versionHash: hash(row.passage + row.status + row.references_json),
   };
 }
-function analysisContext(row) {
-  const gaps = JSON.parse(row.gaps_json).slice(0, 8);
-  const content = `Mức bao phủ bằng chứng: ${row.coverage_status}. Các khoảng trống được lưu: ${gaps.join("; ") || "Chưa ghi nhận khoảng trống; điều này không chứng minh mọi kết luận đã được xác minh."}`;
+
+/**
+ * Chuẩn hóa bản đánh giá độ bao phủ và khoảng trống bằng chứng (analysis_versions).
+ */
+function buildAnalysisContext(row) {
+  const gaps = JSON.parse(row.gaps_json || "[]").slice(0, MAX_ANALYSIS_GAPS);
+  const gapSummary =
+    gaps.length > 0
+      ? gaps.join("; ")
+      : "Chưa ghi nhận khoảng trống; điều này không chứng minh mọi kết luận đã được xác minh.";
+  const content = `Mức bao phủ bằng chứng: ${row.coverage_status}. Các khoảng trống được lưu: ${gapSummary}`;
+
   return {
     kind: "evidence",
     recordType: "run_analysis",
@@ -221,138 +399,312 @@ function analysisContext(row) {
     referenceId: row.id,
     content,
     title: "Đánh giá và khoảng trống bằng chứng",
+    verificationStatus: row.coverage_status === "sufficient" ? "verified" : "partial",
     versionHash: hash(content),
   };
 }
-async function provenance(runId, requestId, owner, connection) {
-  return runId
-    ? connection.all(
-        "SELECT s.id,s.url,s.provider FROM source_versions s JOIN research_runs r ON r.id=s.run_id JOIN requests q ON q.id=r.request_id WHERE s.run_id=$1 AND q.id=$2 AND q.owner_id=$3 LIMIT 101",
-        [runId, requestId, owner],
-      )
-    : connection.all(
-        "SELECT s.id,s.url,s.provider FROM sources s JOIN requests q ON q.id=s.request_id WHERE q.id=$1 AND q.owner_id=$2 LIMIT 101",
-        [requestId, owner],
-      );
-}
-function reportTrusted(row, sources) {
-  const refs = JSON.parse(row.references_json || "[]");
-  return (
-    Array.isArray(refs) &&
-    refs.length > 0 &&
-    refs.length <= 40 &&
-    refs.every((ref) =>
-      sources.some(
-        (s) => realSource(s) && s.url === ref.url && (!row.run_id || s.id === ref.sourceVersionId),
-      ),
-    )
+
+/**
+ * Lấy danh sách metadata nguồn (id, url, provider) của nghiên cứu để kiểm chứng tính hợp lệ báo cáo.
+ */
+async function loadSourceProvenance(runId, requestId, ownerId, connection) {
+  if (runId) {
+    return connection.all(
+      `SELECT s.id, s.url, s.provider
+       FROM source_versions s
+       JOIN research_runs r ON r.id = s.run_id
+       JOIN requests q ON q.id = r.request_id
+       WHERE s.run_id = $1 AND q.id = $2 AND q.owner_id = $3
+       LIMIT 101`,
+      [runId, requestId, ownerId],
+    );
+  }
+
+  return connection.all(
+    `SELECT s.id, s.url, s.provider
+     FROM sources s
+     JOIN requests q ON q.id = s.request_id
+     WHERE q.id = $1 AND q.owner_id = $2
+     LIMIT 101`,
+    [requestId, ownerId],
   );
 }
-// Tìm đoạn liên quan trong nguồn, bằng chứng và báo cáo đã lưu của nghiên cứu đang chọn.
-async function retrieve(study, question, owner, connection = db) {
-  await ownedResearch(study.id, owner);
-  const query = topical.searchTerms(question).join(" ");
-  if (!query) return [];
-  const sourceMetadata = await provenance(study.runId, study.id, owner, connection);
-  if (!study.runId) {
-    const rows = await connection.all(
-      `SELECT v.id AS report_id,NULL AS run_id,'legacy' AS status,COALESCE(v.references_json::text,'[]') AS references_json,p.passage,p.ordinal FROM reports v CROSS JOIN LATERAL regexp_split_to_table(v.content,E'\\n\\s*\\n') WITH ORDINALITY p(passage,ordinal) JOIN requests q ON q.id=v.request_id WHERE q.id=$1 AND q.owner_id=$2 AND length(p.passage) BETWEEN 12 AND 5000 AND to_tsvector('simple',research_normalize(p.passage)) @@ research_query($3) LIMIT 4`,
-      [study.id, owner, query],
-    );
-    return rows
-      .filter((row) => reportTrusted(row, sourceMetadata))
-      .map((row) => ({ ...reportContext(row), recordType: "legacy_report", requestId: study.id }));
+
+/**
+ * Kiểm tra báo cáo chỉ trích dẫn các nguồn nghiên cứu thật thuộc đúng lượt chạy.
+ */
+function isReportTrusted(reportRow, sourceMetadata) {
+  const references = JSON.parse(reportRow.references_json || "[]");
+  if (!Array.isArray(references) || references.length === 0 || references.length > MAX_TRUSTED_REPORT_REFS) {
+    return false;
   }
-  const [sources, evidence, reports, assessment] = await Promise.all([
+
+  return references.every((ref) =>
+    sourceMetadata.some(
+      (source) =>
+        isRealResearchSource(source) &&
+        source.url === ref.url &&
+        (!reportRow.run_id || source.id === ref.sourceVersionId),
+    ),
+  );
+}
+
+/**
+ * Truy xuất các đoạn liên quan trong nguồn, bằng chứng, đánh giá khoảng trống và báo cáo
+ * đã lưu của nghiên cứu đang chọn (chỉ đọc, kiểm tra chặt quyền sở hữu).
+ *
+ * @param {object} study - Thông tin nghiên cứu từ load().
+ * @param {string} question - Câu hỏi đã neo chủ đề.
+ * @param {string} ownerId - ID người dùng hiện tại.
+ * @param {object} connection - Kết nối DB hoặc transaction.
+ * @returns {Promise<Array<object>>} Danh sách đoạn ngữ cảnh thuộc nghiên cứu.
+ */
+async function retrieve(study, question, ownerId, connection = db) {
+  await ownedResearch(study.id, ownerId);
+
+  const searchTerms = expandSearchTerms(question);
+  const ftsQuery = searchTerms.join(" ");
+  if (!ftsQuery) {
+    return [];
+  }
+
+  const sourceMetadata = await loadSourceProvenance(study.runId, study.id, ownerId, connection);
+
+  // Trường hợp nghiên cứu legacy chưa có research_runs: chỉ tìm trong bảng reports
+  if (!study.runId) {
+    const legacyReportRows = await connection.all(
+      `SELECT v.id AS report_id, NULL AS run_id, 'legacy' AS status,
+              COALESCE(v.references_json::text, '[]') AS references_json,
+              p.passage, p.ordinal
+       FROM reports v
+       CROSS JOIN LATERAL regexp_split_to_table(v.content, E'\\n\\s*\\n') WITH ORDINALITY p(passage, ordinal)
+       JOIN requests q ON q.id = v.request_id
+       WHERE q.id = $1
+         AND q.owner_id = $2
+         AND length(p.passage) BETWEEN $3 AND $4
+         AND to_tsvector('simple', research_normalize(p.passage)) @@ research_query($5)
+       LIMIT 4`,
+      [study.id, ownerId, MIN_REPORT_PASSAGE_CHARS, MAX_REPORT_PASSAGE_CHARS, ftsQuery],
+    );
+
+    return legacyReportRows
+      .filter((row) => isReportTrusted(row, sourceMetadata))
+      .map((row) => ({
+        ...buildReportContext(row),
+        recordType: "legacy_report",
+        requestId: study.id,
+      }));
+  }
+
+  // Nạp đánh giá khoảng trống khi người dùng hỏi về độ tin cậy/thiếu sót
+  // HOẶC khi nghiên cứu đang ở trạng thái partial để AI nắm rõ giới hạn bằng chứng.
+  const wantsGapInfo = GAP_OR_COVERAGE_QUESTION_PATTERN.test(fold(question));
+  const isPartialStudy = study.coverageStatus === "partial" || study.runStatus === "running";
+  const shouldLoadAssessment = wantsGapInfo || isPartialStudy;
+
+  const [sourceRows, evidenceRows, reportRows, assessmentRow] = await Promise.all([
     connection.all(
-      `SELECT c.*,s.title,s.url,s.content_hash,s.provider,s.collected_at FROM source_chunks_v2 c JOIN source_versions s ON s.id=c.source_version_id AND s.run_id=c.run_id
- JOIN research_runs r ON r.id=c.run_id JOIN requests q ON q.id=r.request_id
- WHERE r.id=$1 AND q.id=$2 AND q.owner_id=$3 AND to_tsvector('simple',research_normalize(c.content)) @@ research_query($4)
- ORDER BY ts_rank_cd(to_tsvector('simple',research_normalize(c.content)),research_query($4)) DESC LIMIT 8`,
-      [study.runId, study.id, owner, query],
+      `SELECT c.*, s.title, s.url, s.content_hash, s.provider, s.collected_at
+       FROM source_chunks_v2 c
+       JOIN source_versions s ON s.id = c.source_version_id AND s.run_id = c.run_id
+       JOIN research_runs r ON r.id = c.run_id
+       JOIN requests q ON q.id = r.request_id
+       WHERE r.id = $1
+         AND q.id = $2
+         AND q.owner_id = $3
+         AND to_tsvector('simple', research_normalize(c.content)) @@ research_query($4)
+       ORDER BY ts_rank_cd(to_tsvector('simple', research_normalize(c.content)), research_query($4)) DESC
+       LIMIT 8`,
+      [study.runId, study.id, ownerId, ftsQuery],
     ),
     connection.all(
-      `SELECT a.id AS analysis_id,a.run_id,e.item,e.ordinal,c.content,c.source_version_id,s.title,s.url,s.content_hash,s.provider
- FROM (SELECT * FROM analysis_versions WHERE run_id=$1 ORDER BY legacy_position DESC LIMIT 1) a
- CROSS JOIN LATERAL jsonb_array_elements(a.evidence_json) WITH ORDINALITY e(item,ordinal)
- JOIN source_chunks_v2 c ON c.id=e.item->>'chunkId' AND c.run_id=a.run_id AND c.source_version_id=e.item->>'sourceVersionId'
- JOIN source_versions s ON s.id=c.source_version_id AND s.run_id=a.run_id
- JOIN research_runs r ON r.id=a.run_id JOIN requests q ON q.id=r.request_id
- WHERE q.id=$2 AND q.owner_id=$3 AND to_tsvector('simple',research_normalize(e.item::text)) @@ research_query($4) LIMIT 8`,
-      [study.runId, study.id, owner, query],
+      `SELECT a.id AS analysis_id, a.run_id, e.item, e.ordinal,
+              c.content, c.source_version_id, s.title, s.url, s.content_hash, s.provider
+       FROM (
+         SELECT * FROM analysis_versions WHERE run_id = $1 ORDER BY legacy_position DESC LIMIT 1
+       ) a
+       CROSS JOIN LATERAL jsonb_array_elements(a.evidence_json) WITH ORDINALITY e(item, ordinal)
+       JOIN source_chunks_v2 c
+         ON c.id = e.item->>'chunkId'
+        AND c.run_id = a.run_id
+        AND c.source_version_id = e.item->>'sourceVersionId'
+       JOIN source_versions s ON s.id = c.source_version_id AND s.run_id = a.run_id
+       JOIN research_runs r ON r.id = a.run_id
+       JOIN requests q ON q.id = r.request_id
+       WHERE q.id = $2
+         AND q.owner_id = $3
+         AND to_tsvector('simple', research_normalize(e.item::text)) @@ research_query($4)
+       LIMIT 8`,
+      [study.runId, study.id, ownerId, ftsQuery],
     ),
     connection.all(
-      `SELECT v.id AS report_id,v.run_id,v.status,v.references_json,p.passage,p.ordinal
- FROM (SELECT * FROM report_versions WHERE run_id=$1 ORDER BY legacy_position DESC LIMIT 1) v
- CROSS JOIN LATERAL regexp_split_to_table(v.content,E'\\n\\s*\\n') WITH ORDINALITY p(passage,ordinal)
- JOIN research_runs r ON r.id=v.run_id JOIN requests q ON q.id=r.request_id
- WHERE q.id=$2 AND q.owner_id=$3 AND length(p.passage) BETWEEN 12 AND 5000 AND to_tsvector('simple',research_normalize(p.passage)) @@ research_query($4) LIMIT 4`,
-      [study.runId, study.id, owner, query],
+      `SELECT v.id AS report_id, v.run_id, v.status, v.references_json, p.passage, p.ordinal
+       FROM (
+         SELECT * FROM report_versions WHERE run_id = $1 ORDER BY legacy_position DESC LIMIT 1
+       ) v
+       CROSS JOIN LATERAL regexp_split_to_table(v.content, E'\\n\\s*\\n') WITH ORDINALITY p(passage, ordinal)
+       JOIN research_runs r ON r.id = v.run_id
+       JOIN requests q ON q.id = r.request_id
+       WHERE q.id = $2
+         AND q.owner_id = $3
+         AND length(p.passage) BETWEEN $4 AND $5
+         AND to_tsvector('simple', research_normalize(p.passage)) @@ research_query($6)
+       LIMIT 4`,
+      [study.runId, study.id, ownerId, MIN_REPORT_PASSAGE_CHARS, MAX_REPORT_PASSAGE_CHARS, ftsQuery],
     ),
-    /bang chung.*(thieu|chua)|con thieu|gap|missing|coverage|tin cay/.test(fold(question))
+    shouldLoadAssessment
       ? connection.get(
-          "SELECT id,run_id,coverage_status,gaps_json FROM analysis_versions WHERE run_id=$1 ORDER BY legacy_position DESC LIMIT 1",
-          [study.runId],
+          `SELECT a.id, a.run_id, a.coverage_status, a.gaps_json
+           FROM analysis_versions a
+           JOIN research_runs r ON r.id = a.run_id
+           JOIN requests q ON q.id = r.request_id
+           WHERE r.id = $1 AND q.id = $2 AND q.owner_id = $3
+           ORDER BY a.legacy_position DESC
+           LIMIT 1`,
+          [study.runId, study.id, ownerId],
         )
       : null,
   ]);
-  return [
-    ...(assessment && sourceMetadata.every(realSource) ? [analysisContext(assessment)] : []),
-    ...evidence.map(evidenceContext).filter(Boolean),
-    ...sources.map(sourceContext).filter(Boolean),
-    ...reports.filter((row) => reportTrusted(row, sourceMetadata)).map(reportContext),
-  ].map((c) => ({ ...c, requestId: study.id }));
+
+  const allSourcesAreReal = sourceMetadata.length > 0 && sourceMetadata.every(isRealResearchSource);
+  const results = [];
+
+  if (assessmentRow && allSourcesAreReal) {
+    results.push(buildAnalysisContext(assessmentRow));
+  }
+
+  // Ưu tiên bằng chứng đã trích xuất trước, tiếp theo là đoạn nguồn gốc, cuối cùng là đoạn báo cáo
+  for (const row of evidenceRows) {
+    const context = buildEvidenceContext(row);
+    if (context) {
+      results.push(context);
+    }
+  }
+  for (const row of sourceRows) {
+    const context = buildSourceContext(row);
+    if (context) {
+      results.push(context);
+    }
+  }
+  for (const row of reportRows) {
+    if (isReportTrusted(row, sourceMetadata)) {
+      results.push(buildReportContext(row));
+    }
+  }
+
+  return results.map((item) => ({ ...item, requestId: study.id }));
 }
-// Đọc lại record nguồn khi lưu trích dẫn để đối chiếu phiên bản còn hiệu lực.
-async function resolve(c, requestId, owner, connection) {
-  const args = [c.runId, requestId, owner];
-  let row;
-  if (c.recordType === "run_analysis") {
-    row = await connection.get(
-      "SELECT a.id,a.run_id,a.coverage_status,a.gaps_json FROM analysis_versions a JOIN research_runs r ON r.id=a.run_id JOIN requests q ON q.id=r.request_id WHERE r.id=$1 AND q.id=$2 AND q.owner_id=$3 AND a.id=$4",
-      [...args, c.referenceId],
-    );
-    const metadata = await provenance(c.runId, requestId, owner, connection);
-    return row && metadata.every(realSource) ? analysisContext(row) : null;
+
+/**
+ * Tách referenceId dạng "<id>:<ordinal>" thành cặp { id, ordinal } an toàn.
+ */
+function parseOrdinalReference(referenceId) {
+  const separatorIndex = String(referenceId || "").lastIndexOf(":");
+  if (separatorIndex <= 0) {
+    return null;
   }
-  if (c.recordType === "run_source") {
-    row = await connection.get(
-      `SELECT c.*,s.title,s.url,s.content_hash,s.provider,s.collected_at FROM source_chunks_v2 c JOIN source_versions s ON s.id=c.source_version_id AND s.run_id=c.run_id JOIN research_runs r ON r.id=c.run_id JOIN requests q ON q.id=r.request_id WHERE r.id=$1 AND q.id=$2 AND q.owner_id=$3 AND c.id=$4 AND s.id=$5`,
-      [...args, c.referenceId, c.sourceId],
-    );
-    return row && sourceContext(row);
+  const id = referenceId.slice(0, separatorIndex);
+  const ordinal = Number(referenceId.slice(separatorIndex + 1));
+  if (!Number.isSafeInteger(ordinal) || ordinal < 1) {
+    return null;
   }
-  const at = c.referenceId.lastIndexOf(":"),
-    id = c.referenceId.slice(0, at),
-    ordinal = Number(c.referenceId.slice(at + 1));
-  if (!Number.isSafeInteger(ordinal) || ordinal < 1) return null;
-  if (c.recordType === "run_evidence") {
-    row = await connection.get(
-      `SELECT a.id AS analysis_id,a.run_id,e.item,e.ordinal,c.content,c.source_version_id,s.title,s.url,s.content_hash,s.provider FROM analysis_versions a
- CROSS JOIN LATERAL jsonb_array_elements(a.evidence_json) WITH ORDINALITY e(item,ordinal)
- JOIN source_chunks_v2 c ON c.id=e.item->>'chunkId' AND c.run_id=a.run_id AND c.source_version_id=e.item->>'sourceVersionId'
- JOIN source_versions s ON s.id=c.source_version_id AND s.run_id=a.run_id JOIN research_runs r ON r.id=a.run_id JOIN requests q ON q.id=r.request_id
- WHERE r.id=$1 AND q.id=$2 AND q.owner_id=$3 AND a.id=$4 AND e.ordinal=$5`,
-      [...args, id, ordinal],
+  return { id, ordinal };
+}
+
+/**
+ * Đọc lại bản ghi nguồn thật trong cùng transaction trước khi lưu trích dẫn
+ * để đảm bảo dữ liệu không bị sửa đổi, xóa hoặc thay đổi quyền trong lúc AI đang trả lời.
+ *
+ * @param {object} citation - Trích dẫn cần xác minh lại.
+ * @param {string} requestId - ID nghiên cứu của phiên chat.
+ * @param {string} ownerId - ID chủ sở hữu.
+ * @param {object} connection - Transaction PostgreSQL.
+ * @returns {Promise<object|null>} Bản ghi ngữ cảnh còn hiệu lực hoặc null.
+ */
+async function resolve(citation, requestId, ownerId, connection) {
+  const scopeArgs = [citation.runId, requestId, ownerId];
+
+  if (citation.recordType === "run_analysis") {
+    const row = await connection.get(
+      `SELECT a.id, a.run_id, a.coverage_status, a.gaps_json
+       FROM analysis_versions a
+       JOIN research_runs r ON r.id = a.run_id
+       JOIN requests q ON q.id = r.request_id
+       WHERE r.id = $1 AND q.id = $2 AND q.owner_id = $3 AND a.id = $4`,
+      [...scopeArgs, citation.referenceId],
     );
-    return row && evidenceContext(row);
+    const metadata = await loadSourceProvenance(citation.runId, requestId, ownerId, connection);
+    const allReal = metadata.length > 0 && metadata.every(isRealResearchSource);
+    return row && allReal ? buildAnalysisContext(row) : null;
   }
-  if (c.recordType === "legacy_report") {
-    row = await connection.get(
-      `SELECT v.id AS report_id,NULL AS run_id,'legacy' AS status,COALESCE(v.references_json::text,'[]') AS references_json,p.passage,p.ordinal FROM reports v CROSS JOIN LATERAL regexp_split_to_table(v.content,E'\\n\\s*\\n') WITH ORDINALITY p(passage,ordinal) JOIN requests q ON q.id=v.request_id WHERE q.id=$1 AND q.owner_id=$2 AND v.id=$3 AND p.ordinal=$4`,
-      [requestId, owner, id, ordinal],
+
+  if (citation.recordType === "run_source") {
+    const row = await connection.get(
+      `SELECT c.*, s.title, s.url, s.content_hash, s.provider, s.collected_at
+       FROM source_chunks_v2 c
+       JOIN source_versions s ON s.id = c.source_version_id AND s.run_id = c.run_id
+       JOIN research_runs r ON r.id = c.run_id
+       JOIN requests q ON q.id = r.request_id
+       WHERE r.id = $1 AND q.id = $2 AND q.owner_id = $3 AND c.id = $4 AND s.id = $5`,
+      [...scopeArgs, citation.referenceId, citation.sourceId],
     );
-    const metadata = await provenance(c.runId, requestId, owner, connection);
-    return row && reportTrusted(row, metadata) ? reportContext(row) : null;
+    return row ? buildSourceContext(row) : null;
   }
-  if (c.recordType === "run_report") {
-    row = await connection.get(
-      `SELECT v.id AS report_id,v.run_id,v.status,v.references_json,p.passage,p.ordinal FROM report_versions v CROSS JOIN LATERAL regexp_split_to_table(v.content,E'\\n\\s*\\n') WITH ORDINALITY p(passage,ordinal) JOIN research_runs r ON r.id=v.run_id JOIN requests q ON q.id=r.request_id WHERE r.id=$1 AND q.id=$2 AND q.owner_id=$3 AND v.id=$4 AND p.ordinal=$5`,
-      [...args, id, ordinal],
+
+  const parsed = parseOrdinalReference(citation.referenceId);
+  if (!parsed) {
+    return null;
+  }
+
+  if (citation.recordType === "run_evidence") {
+    const row = await connection.get(
+      `SELECT a.id AS analysis_id, a.run_id, e.item, e.ordinal,
+              c.content, c.source_version_id, s.title, s.url, s.content_hash, s.provider
+       FROM analysis_versions a
+       CROSS JOIN LATERAL jsonb_array_elements(a.evidence_json) WITH ORDINALITY e(item, ordinal)
+       JOIN source_chunks_v2 c
+         ON c.id = e.item->>'chunkId'
+        AND c.run_id = a.run_id
+        AND c.source_version_id = e.item->>'sourceVersionId'
+       JOIN source_versions s ON s.id = c.source_version_id AND s.run_id = a.run_id
+       JOIN research_runs r ON r.id = a.run_id
+       JOIN requests q ON q.id = r.request_id
+       WHERE r.id = $1 AND q.id = $2 AND q.owner_id = $3 AND a.id = $4 AND e.ordinal = $5`,
+      [...scopeArgs, parsed.id, parsed.ordinal],
     );
-    const metadata = await provenance(c.runId, requestId, owner, connection);
-    return row && reportTrusted(row, metadata) ? reportContext(row) : null;
+    return row ? buildEvidenceContext(row) : null;
   }
+
+  if (citation.recordType === "legacy_report") {
+    const row = await connection.get(
+      `SELECT v.id AS report_id, NULL AS run_id, 'legacy' AS status,
+              COALESCE(v.references_json::text, '[]') AS references_json,
+              p.passage, p.ordinal
+       FROM reports v
+       CROSS JOIN LATERAL regexp_split_to_table(v.content, E'\\n\\s*\\n') WITH ORDINALITY p(passage, ordinal)
+       JOIN requests q ON q.id = v.request_id
+       WHERE q.id = $1 AND q.owner_id = $2 AND v.id = $3 AND p.ordinal = $4`,
+      [requestId, ownerId, parsed.id, parsed.ordinal],
+    );
+    const metadata = await loadSourceProvenance(citation.runId, requestId, ownerId, connection);
+    return row && isReportTrusted(row, metadata) ? buildReportContext(row) : null;
+  }
+
+  if (citation.recordType === "run_report") {
+    const row = await connection.get(
+      `SELECT v.id AS report_id, v.run_id, v.status, v.references_json, p.passage, p.ordinal
+       FROM report_versions v
+       CROSS JOIN LATERAL regexp_split_to_table(v.content, E'\\n\\s*\\n') WITH ORDINALITY p(passage, ordinal)
+       JOIN research_runs r ON r.id = v.run_id
+       JOIN requests q ON q.id = r.request_id
+       WHERE r.id = $1 AND q.id = $2 AND q.owner_id = $3 AND v.id = $4 AND p.ordinal = $5`,
+      [...scopeArgs, parsed.id, parsed.ordinal],
+    );
+    const metadata = await loadSourceProvenance(citation.runId, requestId, ownerId, connection);
+    return row && isReportTrusted(row, metadata) ? buildReportContext(row) : null;
+  }
+
   return null;
 }
+
 module.exports = { guard, load, retrieve, resolve, REFUSAL };

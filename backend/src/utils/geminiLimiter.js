@@ -2,7 +2,7 @@ const { positiveInteger } = require("./settings");
 // Trả hàng đợi giới hạn số request cùng lúc và khoảng cách giữa hai lần gửi.
 function createGeminiLimiter({ maxConcurrent, minIntervalMs } = {}) {
   let active = 0;
-  let lastStart = 0;
+  let lastStart = -Infinity;
   let timer;
   const queue = [];
   function pump() {
@@ -15,16 +15,22 @@ function createGeminiLimiter({ maxConcurrent, minIntervalMs } = {}) {
       return;
     }
     if (active >= max) return;
-    const delay = lastStart + interval - Date.now();
+    const delay = lastStart + interval - performance.now();
     if (delay > 0) {
-      timer = setTimeout(pump, delay);
+      timer = setTimeout(pump, Math.ceil(delay));
       return;
     }
     const item = queue.shift();
     active++;
-    lastStart = Date.now();
-    Promise.resolve()
-      .then(item.work)
+    // Đo lúc bắt đầu gọi thực tế bằng đồng hồ đơn điệu để khoảng cách không lệch do microtask.
+    lastStart = performance.now();
+    let result;
+    try {
+      result = item.work();
+    } catch (error) {
+      result = Promise.reject(error);
+    }
+    Promise.resolve(result)
       .then(item.resolve, item.reject)
       .finally(() => {
         active--;

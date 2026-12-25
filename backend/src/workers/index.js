@@ -1,46 +1,94 @@
 require("../config/environment").loadEnvironment();
+
+const fs = require("node:fs");
+const { randomUUID } = require("node:crypto");
+
 const { initializeDatabase, close } = require("../config/database");
 const { runOnce } = require("./runner");
-const { randomUUID } = require("node:crypto");
-const owner = `worker-${process.pid}-${randomUUID()}`;
-let stopping = false;
-const abort = new AbortController();
-for (const signal of ["SIGINT", "SIGTERM"])
-  process.once(signal, () => {
-    stopping = true;
-    abort.abort();
+
+const HEARTBEAT_FILE_PATH = "/tmp/research-worker-heartbeat";
+const HEARTBEAT_INTERVAL_MS = 10000;
+const IDLE_POLL_DELAY_MS = 750;
+const ERROR_RETRY_DELAY_MS = 1500;
+
+const workerOwnerId = `worker-${process.pid}-${randomUUID()}`;
+const shutdownAbortController = new AbortController();
+let isStopping = false;
+
+/**
+ * Tạm dừng vòng lặp polling trong khoảng thời gian xác định.
+ *
+ * @param {number} durationMs Số mili-giây cần chờ.
+ * @returns {Promise<void>}
+ */
+function sleep(durationMs) {
+  return new Promise((resolve) => setTimeout(resolve, durationMs));
+}
+
+/**
+ * Ghi dấu thời gian hiện tại ra file tạm để healthcheck Docker xác nhận worker còn sống.
+ */
+function writeWorkerHeartbeat() {
+  fs.writeFileSync(HEARTBEAT_FILE_PATH, String(Date.now()));
+}
+
+for (const signalName of ["SIGINT", "SIGTERM"]) {
+  process.once(signalName, () => {
+    isStopping = true;
+    shutdownAbortController.abort();
   });
-(async () => {
-  await initializeDatabase();
-  const beat = () =>
-    require("node:fs").writeFileSync("/tmp/research-worker-heartbeat", String(Date.now()));
-  beat();
-  setInterval(beat, 10000).unref();
-  // PDF ingestion chạy vòng riêng để một lượt nghiên cứu dài không giữ hàng đợi tài liệu.
-  const knowledgeLoop = (async () => {
-    while (!stopping) {
-      try {
-        if (!(await require("../knowledge/ingestion").runOnce()))
-          await new Promise((resolve) => setTimeout(resolve, 750));
-      } catch {
-        console.error("[Knowledge] Ingestion queue unavailable; retrying");
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-      }
-    }
-  })();
-  while (!stopping) {
+}
+
+/**
+ * Vòng lặp xử lý hàng đợi nạp tài liệu PDF (chạy song song với hàng đợi nghiên cứu
+ * để một lượt nghiên cứu kéo dài không làm nghẽn việc xử lý tài liệu PDF).
+ */
+async function runKnowledgeIngestionLoop() {
+  while (!isStopping) {
     try {
-      if (!(await runOnce({ owner, signal: abort.signal })))
-        await new Promise((r) => setTimeout(r, 750));
+      const processedJob = await require("../knowledge/ingestion").runOnce();
+      if (!processedJob) {
+        await sleep(IDLE_POLL_DELAY_MS);
+      }
     } catch {
-      console.error("[Worker] Database unavailable; retrying");
-      await new Promise((r) => setTimeout(r, 1500));
+      console.error("[Knowledge] Ingestion queue unavailable; retrying");
+      await sleep(ERROR_RETRY_DELAY_MS);
     }
   }
-  await knowledgeLoop;
+}
+
+/**
+ * Điểm khởi chạy tiến trình Worker nền của ResearchOS.
+ */
+async function startWorker() {
+  await initializeDatabase();
+
+  writeWorkerHeartbeat();
+  setInterval(writeWorkerHeartbeat, HEARTBEAT_INTERVAL_MS).unref();
+
+  const knowledgeLoopPromise = runKnowledgeIngestionLoop();
+
+  while (!isStopping) {
+    try {
+      const processedJob = await runOnce({
+        owner: workerOwnerId,
+        signal: shutdownAbortController.signal,
+      });
+      if (!processedJob) {
+        await sleep(IDLE_POLL_DELAY_MS);
+      }
+    } catch {
+      console.error("[Worker] Database unavailable; retrying");
+      await sleep(ERROR_RETRY_DELAY_MS);
+    }
+  }
+
+  await knowledgeLoopPromise;
   await close();
   process.exit(0);
-})().catch(() => {
+}
+
+startWorker().catch(() => {
   console.error("[Worker] Startup failed");
   process.exit(1);
 });

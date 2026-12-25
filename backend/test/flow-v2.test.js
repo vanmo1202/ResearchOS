@@ -1,13 +1,8 @@
 require("./helpers/session");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { mkdtempSync } = require("node:fs");
 const { join } = require("node:path");
 const { randomUUID } = require("node:crypto");
-process.env.RESEARCH_DB_PATH = join(
-  mkdtempSync(join(require("node:os").tmpdir(), "flow-v2-")),
-  "test.db",
-);
 process.env.MOCK_LLM = "true";
 process.env.MOCK_SEARCH = "true";
 process.env.INTERNAL_API_KEY = "test-internal";

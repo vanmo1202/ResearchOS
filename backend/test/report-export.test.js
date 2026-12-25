@@ -1,14 +1,9 @@
 require("./helpers/session");
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const os = require('node:os');
-const path = require('node:path');
 const { unzipSync, strFromU8 } = require('fflate');
 
 test('Saved report exports: real DOCX/PDF, Unicode fonts, canonical citations and safe failures', async t => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'report-export-'));
-    process.env.RESEARCH_DB_PATH = path.join(directory, 'db.sqlite');
     process.env.MOCK_LLM = 'true'; process.env.MOCK_SEARCH = 'true';
     const db = require('../src/config/database');
     await db.initializeDatabase();

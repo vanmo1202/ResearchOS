@@ -1,11 +1,7 @@
 require("./helpers/session");
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 
-process.env.RESEARCH_DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'translation-test-')), 'test.db');
 process.env.MOCK_LLM = 'true';
 process.env.MOCK_SEARCH = 'true';
 process.env.HTTP_RETRY_COUNT = '0';

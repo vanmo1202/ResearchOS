@@ -139,7 +139,7 @@ test('Six character registration and password change show real Settings; expired
   await page.route('**/api/dashboard', (route) =>
     route.fulfill({ status: 401, json: { success: false, error: 'Phiên đăng nhập đã hết hạn.' } }),
   );
-  await page.getByRole('link', { name: 'Tổng quan', exact: true }).click();
+  await page.getByRole('link', { name: 'Trang chủ', exact: true }).click();
   await expect(page).toHaveURL(/login/);
   await expect(
     page.getByText('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', { exact: true }),

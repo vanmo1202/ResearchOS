@@ -1,6 +1,26 @@
 const { readdirSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
+
+function migrationFiles() {
+  const dir = process.env.PG_MIGRATIONS_DIR || path.join(__dirname, "postgres");
+  return readdirSync(dir)
+    .filter((name) => /^\d{3}_[\w-]+\.sql$/.test(name))
+    .sort()
+    .map((file) => ({ file, location: path.join(dir, file) }));
+}
+
+function checksumFor(sql) {
+  return createHash("sha256").update(sql).digest("hex");
+}
+
+function expectedMigrations() {
+  return new Map(migrationFiles().map(({ file, location }) => [
+    file,
+    checksumFor(readFileSync(location, "utf8")),
+  ]));
+}
+
 // Áp dụng migration theo phiên bản trong một transaction; checksum cũ phải khớp file SQL.
 async function migrate(pool) {
   const client = await pool.connect();
@@ -10,12 +30,9 @@ async function migrate(pool) {
     await client.query(
       "CREATE TABLE IF NOT EXISTS postgres_schema_migrations(version TEXT PRIMARY KEY,checksum TEXT NOT NULL,applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
     );
-    const dir = process.env.PG_MIGRATIONS_DIR || path.join(__dirname, "postgres");
-    for (const file of readdirSync(dir)
-      .filter((n) => /^\d{3}_[\w-]+\.sql$/.test(n))
-      .sort()) {
-      const sql = readFileSync(path.join(dir, file), "utf8"),
-        checksum = createHash("sha256").update(sql).digest("hex");
+    for (const { file, location } of migrationFiles()) {
+      const sql = readFileSync(location, "utf8");
+      const checksum = checksumFor(sql);
       const old = (
         await client.query("SELECT checksum FROM postgres_schema_migrations WHERE version=$1", [
           file,
@@ -41,7 +58,7 @@ async function migrate(pool) {
     client.release();
   }
 }
-module.exports = { migrate };
+module.exports = { migrate, expectedMigrations };
 if (require.main === module) {
   const db = require("../config/database");
   db.initializeDatabase()

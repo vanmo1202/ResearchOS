@@ -29,8 +29,15 @@ for (const scenario of [
     page,
     request,
   }) => {
-    const created = await request.post('http://localhost:4300/api/chats', {
-      data: { mode: 'auto' },
+    const research = await request.post('http://localhost:4300/api/research', {
+      data: { topic: 'Độ phức tạp thuật toán', goal: 'Kiểm chứng bằng nguồn nghiên cứu' },
+    });
+    expect(research.status()).toBe(201);
+    const {
+      data: { requestId },
+    } = await research.json();
+    const created = await request.post(`http://localhost:4300/api/research/${requestId}/chats`, {
+      data: { scope: 'research' },
     });
     expect(created.status()).toBe(201);
     const { data: session } = await created.json();
@@ -93,7 +100,7 @@ for (const scenario of [
         },
       });
     });
-    await page.goto(`/chat/${session.id}`);
+    await page.goto(`/research/${requestId}/chat/${session.id}`);
     await page.getByLabel('Câu hỏi', { exact: true }).fill('độ phức tạp thuật toán');
     await page.getByRole('button', { name: 'Gửi câu hỏi', exact: true }).click();
     await expect(page.getByText(scenario.message, { exact: true }).first()).toBeVisible();

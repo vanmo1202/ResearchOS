@@ -26,7 +26,7 @@ function pageTitle(path) {
   )
     return 'Quy trình nghiên cứu';
   if (path.startsWith('/settings')) return 'Cài đặt';
-  return 'ResearchOS';
+  return 'ResearchAutomation';
 }
 export default function AppLayout() {
   const [open, setOpen] = useState(false);
@@ -35,7 +35,7 @@ export default function AppLayout() {
   useEffect(() => {
     window.scrollTo(0, 0);
     setOpen(false);
-    document.title = `${pageTitle(location.pathname)} · ResearchOS`;
+    document.title = `${pageTitle(location.pathname)} · ResearchAutomation`;
   }, [location.pathname]);
   useEffect(() => {
     if (!open) return;

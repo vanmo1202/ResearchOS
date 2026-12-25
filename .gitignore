@@ -47,3 +47,7 @@ deploy/secrets/
 deploy/tls/
 backups/
 *.gpg
+*.dump
+*.dump.partial
+*.sql.gz
+*.pgpass

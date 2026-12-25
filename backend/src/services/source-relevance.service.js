@@ -1,6 +1,7 @@
-// Deterministic lexical gate: no provider calls, no domain blacklist or LLM verdict.
-// Phrase equivalences are shared terminology, not a special case for one research topic.
-const aliases = [
+// Cổng lọc mức độ liên quan theo từ vựng mang tính tất định:
+// không gọi AI, không dùng danh sách đen tên miền và không phụ thuộc trạng thái ngoài.
+// Bảng từ đồng nghĩa giúp gom các thuật ngữ tương đương Việt - Anh về cùng một khái niệm chuẩn.
+const CONCEPT_ALIASES = [
   [
     "algorithmcomplexity",
     [
@@ -70,6 +71,55 @@ const aliases = [
   ["crudeoil", ["dau tho", "crude oil", "wti", "brent"]],
   ["foreignexchange", ["ngoai hoi", "foreign exchange", "eur usd"]],
 ];
+
+// Từ hư và từ chung chung về nghiên cứu không dùng làm mỏ neo chủ đề (giữ lại số và từ chủ đề 2 ký tự).
+const STOP_WORDS = new Set(
+  (
+    "the a an and or for of to in on with from by is are as at this that these those " +
+    "it has have was were be been updated text snippet title how what which why when where do does can should original research study studies source sources web content article original information public useful topic goal scope " +
+    "nghien cuu nguon noi dung bai viet thong tin cong khai chu de muc tieu pham vi tim hieu kiem tra " +
+    "ung dung phuong phap he thong quan ly phan tich danh gia loi ich han che co ban nang cao ly thuyet bai tap " +
+    "va cua cho ve voi tu den trong cac nhung mot la bang tieng viet english vietnamese help achieve requirements benefits limitations"
+  ).split(/\s+/),
+);
+
+const BROAD_CONCEPTS = new Set([
+  "ai",
+  "document",
+  "history",
+  "physics",
+  "education",
+  "spring",
+  "pendulum",
+]);
+
+const SPECIFIC_CONCEPTS = new Set(
+  CONCEPT_ALIASES.map(([concept]) => concept).filter((concept) => !BROAD_CONCEPTS.has(concept)),
+);
+
+// Quan hệ phân cấp khái niệm có hướng: khái niệm con cụ thể có thể củng cố cho câu hỏi rộng,
+// nhưng khái niệm cha rộng không đủ chứng minh bằng chứng cho câu hỏi hẹp hơn.
+const NARROWER_CONCEPTS = {
+  algorithmcomplexity: ["timecomplexity", "spacecomplexity", "bigo"],
+};
+
+const MAX_ANCHORED_QUERY_LENGTH = 1400;
+const MAX_SEARCH_TERMS = 32;
+const SUBSTANTIVE_TERM_THRESHOLD = 4;
+
+// Sắp xếp cụm từ thay thế theo độ dài giảm dần để ưu tiên khớp cụm dài trước cụm ngắn.
+const ALIAS_REPLACEMENTS = CONCEPT_ALIASES.flatMap(([concept, terms]) =>
+  terms.map((term) => [term, concept]),
+)
+  .sort((left, right) => right[0].length - left[0].length)
+  .map(([phrase, concept]) => [new RegExp(`\\b${phrase}\\b`, "g"), concept]);
+
+/**
+ * Chuẩn hóa chuỗi về chữ thường không dấu tiếng Việt và gom khoảng trắng.
+ *
+ * @param {string} value Văn bản gốc.
+ * @returns {string} Văn bản không dấu đã làm sạch ký tự đặc biệt.
+ */
 function fold(value) {
   return String(value || "")
     .toLowerCase()
@@ -80,162 +130,274 @@ function fold(value) {
     .trim()
     .replace(/\s+/g, " ");
 }
-const replacements = aliases
-  .flatMap(([concept, terms]) => terms.map((term) => [term, concept]))
-  .sort((a, b) => b[0].length - a[0].length)
-  .map(([phrase, concept]) => [new RegExp(`\\b${phrase}\\b`, "g"), concept]);
+
+/**
+ * Chuẩn hóa văn bản và thay thế các cụm từ đồng nghĩa Việt - Anh về mã khái niệm chuẩn.
+ */
 function canonical(value) {
-  let text = ` ${fold(value)} `;
-  for (const [phrase, concept] of replacements) text = text.replace(phrase, concept);
-  return text.trim();
+  let normalizedText = ` ${fold(value)} `;
+  for (const [phrasePattern, conceptName] of ALIAS_REPLACEMENTS) {
+    normalizedText = normalizedText.replace(phrasePattern, conceptName);
+  }
+  return normalizedText.trim();
 }
-// Generic research/task words are not topic anchors. Keep 2-letter subject words and numbers.
-const stop = new Set(
-  (
-    "the a an and or for of to in on with from by is are as at this that these those " +
-    "it has have was were be been updated text snippet title how what which why when where do does can should original research study studies source sources web content article original information public useful topic goal scope " +
-    "nghien cuu nguon noi dung bai viet thong tin cong khai chu de muc tieu pham vi tim hieu kiem tra " +
-    "ung dung phuong phap he thong quan ly phan tich danh gia loi ich han che co ban nang cao ly thuyet bai tap " +
-    "va cua cho ve voi tu den trong cac nhung mot la bang tieng viet english vietnamese help achieve requirements benefits limitations"
-  ).split(/\s+/),
-);
-const specificConcepts = new Set(
-  aliases
-    .map((a) => a[0])
-    .filter(
-      (c) =>
-        !["ai", "document", "history", "physics", "education", "spring", "pendulum"].includes(c),
-    ),
-);
-function tokenize(value) {
-  return value.split(" ").filter((w) => w && !stop.has(w));
+
+/**
+ * Tách văn bản đã chuẩn hóa thành danh sách từ khóa có nghĩa (bỏ stop words).
+ */
+function tokenize(normalizedText) {
+  return normalizedText.split(" ").filter((word) => word && !STOP_WORDS.has(word));
 }
+
+/**
+ * Chuyển văn bản thô thành danh sách từ khóa chuẩn hóa theo khái niệm.
+ */
 function words(value) {
   return tokenize(canonical(value));
 }
+
+/**
+ * Trích hồ sơ từ khóa cốt lõi (topic + scope) và từ khóa mục tiêu (goal) của đề bài nghiên cứu.
+ *
+ * @param {object} input Snapshot đề bài { topic, scope, goal }.
+ * @returns {{core: string[], goal: string[]}}
+ */
 function profile(input) {
-  const core = [...new Set(words(`${input.topic || ""} ${input.scope || ""}`))];
-  return { core, goal: [...new Set(words(input.goal))] };
+  const coreTerms = [...new Set(words(`${input.topic || ""} ${input.scope || ""}`))];
+  const goalTerms = [...new Set(words(input.goal))];
+  return { core: coreTerms, goal: goalTerms };
 }
-// Directional concept hierarchy: a specific subtopic supports a broad question,
-// but a broad parent alone does not prove evidence for the narrower question.
-const narrower = { algorithmcomplexity: ["timecomplexity", "spacecomplexity", "bigo"] };
-function match(text, context) {
-  const normalized = canonical(text);
-  const terms = tokenize(normalized),
-    found = new Set(terms);
-  const matches = context.core.filter(
-    (w) => found.has(w) || (narrower[w] || []).some((child) => found.has(child)),
+
+/**
+ * Đánh giá mức độ khớp của một đoạn văn bản với hồ sơ từ khóa chủ đề.
+ *
+ * @param {string} text Văn bản cần kiểm tra.
+ * @param {{core: string[], goal: string[]}} topicProfile Hồ sơ chủ đề từ hàm profile().
+ * @returns {object} Kết quả gồm cờ relevant, danh sách từ khớp và điểm số.
+ */
+function match(text, topicProfile) {
+  const normalizedText = canonical(text);
+  const terms = tokenize(normalizedText);
+  const foundTermSet = new Set(terms);
+
+  const matchedCoreTerms = topicProfile.core.filter(
+    (coreWord) =>
+      foundTermSet.has(coreWord) ||
+      (NARROWER_CONCEPTS[coreWord] || []).some((childConcept) => foundTermSet.has(childConcept)),
   );
-  const goal = context.goal.filter((w) => found.has(w));
-  const phrase = context.core.some(
-    (w, i) =>
-      i + 1 < context.core.length && ` ${normalized} `.includes(` ${w} ${context.core[i + 1]} `),
+  const matchedGoalTerms = topicProfile.goal.filter((goalWord) => foundTermSet.has(goalWord));
+
+  const hasAdjacentCorePhrase = topicProfile.core.some(
+    (coreWord, index) =>
+      index + 1 < topicProfile.core.length &&
+      ` ${normalizedText} `.includes(` ${coreWord} ${topicProfile.core[index + 1]} `),
   );
-  const strong = matches.some((w) => specificConcepts.has(w));
-  // A subject phrase, a distinctive concept, or enough independent subject terms.
-  const required = Math.min(2, context.core.length);
-  const goalSupport =
-    context.core.length === 1 && !specificConcepts.has(context.core[0]) && goal.length >= 2;
-  const relevant =
-    goalSupport || (matches.length > 0 && (strong || phrase || matches.length >= required));
+  const hasSpecificConceptMatch = matchedCoreTerms.some((term) => SPECIFIC_CONCEPTS.has(term));
+
+  // Cần khớp cụm chủ đề, một khái niệm chuyên biệt, hoặc đủ số từ khóa độc lập.
+  const requiredTermCount = Math.min(2, topicProfile.core.length);
+  const hasGoalSupportForSingleBroadCore =
+    topicProfile.core.length === 1 &&
+    !SPECIFIC_CONCEPTS.has(topicProfile.core[0]) &&
+    matchedGoalTerms.length >= 2;
+
+  const isRelevant =
+    hasGoalSupportForSingleBroadCore ||
+    (matchedCoreTerms.length > 0 &&
+      (hasSpecificConceptMatch ||
+        hasAdjacentCorePhrase ||
+        matchedCoreTerms.length >= requiredTermCount));
+
+  const meaningfulLetterTermCount = new Set(
+    terms.filter((term) => term.length >= 2 && /[\p{L}]/u.test(term)),
+  ).size;
+
+  const score = topicProfile.core.length
+    ? Math.max(
+        matchedCoreTerms.length / topicProfile.core.length,
+        hasGoalSupportForSingleBroadCore ? 0.5 : 0,
+      )
+    : 0;
+
   return {
-    relevant,
-    matches,
-    goalMatches: goal,
-    terms: new Set(terms.filter((w) => w.length >= 2 && /[\p{L}]/u.test(w))).size,
-    specific: terms.some((w) => specificConcepts.has(w)),
-    score: context.core.length
-      ? Math.max(matches.length / context.core.length, goalSupport ? 0.5 : 0)
-      : 0,
+    relevant: isRelevant,
+    matches: matchedCoreTerms,
+    goalMatches: matchedGoalTerms,
+    terms: meaningfulLetterTermCount,
+    specific: terms.some((term) => SPECIFIC_CONCEPTS.has(term)),
+    score,
   };
 }
-// Chấm mức liên quan theo đề bài; metadata lọc ứng viên sớm, content dùng cho quyết định sau khi đọc.
+
+/**
+ * Chấm mức độ liên quan của một nguồn tài liệu so với đề bài nghiên cứu.
+ * - Ở pha "metadata": lọc sớm những nguồn chắc chắn lạc đề trước khi tải trang.
+ * - Ở pha "content": đánh giá bằng nội dung đầy đủ; nội dung dài nhưng lạc đề sẽ bị loại
+ *   ngay cả khi tiêu đề hoặc câu truy vấn có chứa từ khóa chủ đề.
+ *
+ * @param {object} input Đề bài nghiên cứu.
+ * @param {object} source Bản ghi nguồn (title, snippet, content/original_content, contentVi...).
+ * @param {object} [options={}] Tùy chọn phase ("content"|"metadata") và hồ sơ context tính sẵn.
+ * @returns {{accepted: boolean, status: string, reason: string, score: number}}
+ */
 function evaluateSource(input, source, { phase = "content", context = profile(input) } = {}) {
-  if (!context.core.length)
+  if (context.core.length === 0) {
     return { accepted: true, status: "uncertain", reason: "INSUFFICIENT_TOPIC_ANCHORS", score: 0 };
+  }
+
   const title = source.title || "";
   const snippet = source.snippet || "";
-  const body = source.original_content ?? source.content ?? "";
-  const metadata = match(`${title} ${snippet}`, context);
-  // Query/goal agreement is diagnostic only; a drifting query cannot rescue a bad body.
-  const queryAgreement = match(source.query || "", context);
+  const bodyText = source.original_content ?? source.content ?? "";
+
+  const metadataMatch = match(`${title} ${snippet}`, context);
+  const queryMatch = match(source.query || "", context);
   const diagnostics = {
-    queryScore: queryAgreement.score,
-    goalMatches: match(`${title} ${snippet} ${body}`, context).goalMatches.length,
+    queryScore: queryMatch.score,
+    goalMatches: match(`${title} ${snippet} ${bodyText}`, context).goalMatches.length,
   };
-  const content = match(body, context);
-  const translated = match(source.contentVi || source.display_content_vi || "", context);
-  // A substantial off-topic body cannot be rescued by a topical title or query.
-  const substantive = content.terms >= 4 || content.specific;
-  if (body && substantive && !content.relevant)
+
+  const contentMatch = match(bodyText, context);
+  const translatedMatch = match(source.contentVi || source.display_content_vi || "", context);
+
+  // Nội dung đủ dài mà không khớp chủ đề thì không thể được "cứu" bằng tiêu đề hay query.
+  const isSubstantiveBody =
+    contentMatch.terms >= SUBSTANTIVE_TERM_THRESHOLD || contentMatch.specific;
+
+  if (bodyText && isSubstantiveBody && !contentMatch.relevant) {
     return {
       accepted: false,
       status: "rejected",
       reason: "CONTENT_OFF_TOPIC",
-      score: content.score,
+      score: contentMatch.score,
     };
-  if (content.relevant || translated.relevant)
+  }
+
+  if (contentMatch.relevant || translatedMatch.relevant) {
     return {
       accepted: true,
       status: "relevant",
       reason: "TOPIC_CONTENT_MATCH",
       ...diagnostics,
-      score: Math.max(content.score, translated.score),
+      score: Math.max(contentMatch.score, translatedMatch.score),
     };
-  if (phase === "metadata" && !body) {
-    // Short/ambiguous metadata needs a bounded content fetch, not a paid classifier.
-    if (!metadata.relevant && metadata.specific && metadata.terms >= 4)
+  }
+
+  if (phase === "metadata" && !bodyText) {
+    // Metadata ngắn hoặc mơ hồ sẽ được cho tải nội dung thật thay vì gọi AI phân loại.
+    if (
+      !metadataMatch.relevant &&
+      metadataMatch.specific &&
+      metadataMatch.terms >= SUBSTANTIVE_TERM_THRESHOLD
+    ) {
       return {
         accepted: false,
         status: "rejected",
         reason: "METADATA_OFF_TOPIC",
-        score: metadata.score,
+        score: metadataMatch.score,
       };
-    return { accepted: true, status: "uncertain", reason: "NEEDS_CONTENT", score: metadata.score };
+    }
+    return {
+      accepted: true,
+      status: "uncertain",
+      reason: "NEEDS_CONTENT",
+      score: metadataMatch.score,
+    };
   }
-  if (metadata.relevant)
-    return { accepted: true, status: "uncertain", reason: "METADATA_ONLY", score: metadata.score };
-  // Thin records are uncertain, not proof of irrelevance. Production evidence still requires a positive chunk score.
-  if (!substantive && metadata.terms < 4)
+
+  if (metadataMatch.relevant) {
+    return {
+      accepted: true,
+      status: "uncertain",
+      reason: "METADATA_ONLY",
+      score: metadataMatch.score,
+    };
+  }
+
+  // Nguồn có quá ít chữ được xếp vào uncertain (chưa đủ căn cứ kết luận lạc đề),
+  // nhưng khi trích bằng chứng vẫn phải có điểm chunk > 0.
+  if (!isSubstantiveBody && metadataMatch.terms < SUBSTANTIVE_TERM_THRESHOLD) {
     return { accepted: true, status: "uncertain", reason: "INSUFFICIENT_SOURCE_TEXT", score: 0 };
+  }
+
   return { accepted: false, status: "rejected", reason: "NO_TOPIC_MATCH", score: 0 };
 }
+
+/**
+ * Lọc danh sách các nguồn được chấp nhận (accepted) cho đề bài nghiên cứu.
+ */
 function eligibleSources(input, sources) {
-  const context = profile(input);
-  return sources.filter((source) => evaluateSource(input, source, { context }).accepted);
+  const topicProfile = profile(input);
+  return sources.filter((source) => evaluateSource(input, source, { context: topicProfile }).accepted);
 }
+
+/**
+ * Giữ nguyên truy vấn song ngữ hợp lệ nếu đã bám chủ đề; nếu truy vấn bị trôi sang chủ đề khác
+ * thì thay thế bằng truy vấn neo từ topic, scope và goal của đề bài.
+ */
 function anchorQuery(input, query) {
-  const raw = String(query || "").trim();
-  // Preserve valid bilingual plans. Replace drift rather than appending its wrong-domain terms.
-  const subject = profile({ topic: input.topic });
-  const scope = profile({ topic: input.scope });
-  if (!subject.core.length && !scope.core.length) return raw;
-  if (match(raw, subject).relevant) {
-    if (!scope.core.length || match(raw, scope).relevant) return raw;
-    return `${raw} ${input.scope}`.slice(0, 1400);
+  const trimmedQuery = String(query || "").trim();
+  const subjectProfile = profile({ topic: input.topic });
+  const scopeProfile = profile({ topic: input.scope });
+
+  if (subjectProfile.core.length === 0 && scopeProfile.core.length === 0) {
+    return trimmedQuery;
   }
+
+  if (match(trimmedQuery, subjectProfile).relevant) {
+    if (scopeProfile.core.length === 0 || match(trimmedQuery, scopeProfile).relevant) {
+      return trimmedQuery;
+    }
+    return `${trimmedQuery} ${input.scope}`.slice(0, MAX_ANCHORED_QUERY_LENGTH);
+  }
+
   return [...new Set([input.topic, input.scope, input.goal].filter(Boolean))]
     .join(" ")
-    .slice(0, 1400);
+    .slice(0, MAX_ANCHORED_QUERY_LENGTH);
 }
+
+/**
+ * Neo toàn bộ danh sách searchQueries trong kế hoạch nghiên cứu vào đúng chủ đề đề bài.
+ */
 function anchorPlan(input, plan) {
-  const subject = profile({ topic: input.topic });
+  const subjectProfile = profile({ topic: input.topic });
   return {
     ...plan,
-    searchQueries: plan.searchQueries.map((item) => {
-      let query = anchorQuery(input, item.query);
-      const question = plan.researchQuestions.find((q) => q.id === item.questionId);
-      if (
-        !match(item.query, subject).relevant &&
-        question &&
-        match(question.question, subject).relevant
-      )
-        query = anchorQuery(input, `${question.question} ${input.goal || ""}`);
-      return { ...item, query };
+    searchQueries: plan.searchQueries.map((queryItem) => {
+      let anchoredText = anchorQuery(input, queryItem.query);
+      const matchedQuestion = plan.researchQuestions.find(
+        (question) => question.id === queryItem.questionId,
+      );
+
+      const isQueryOffTopic = !match(queryItem.query, subjectProfile).relevant;
+      const isQuestionOnTopic =
+        matchedQuestion && match(matchedQuestion.question, subjectProfile).relevant;
+
+      if (isQueryOffTopic && isQuestionOnTopic) {
+        anchoredText = anchorQuery(input, `${matchedQuestion.question} ${input.goal || ""}`);
+      }
+
+      return { ...queryItem, query: anchoredText };
     }),
   };
 }
+
+/**
+ * Mở rộng truy vấn tìm kiếm bằng các cụm từ đồng nghĩa Việt - Anh cục bộ cho PostgreSQL FTS.
+ * Việc mở rộng chỉ phục vụ tìm ứng viên; chấm điểm và kiểm chứng trích dẫn vẫn giữ nguyên chặt chẽ.
+ */
+function searchTerms(query) {
+  const matchedConcepts = new Set(words(query));
+  const expandedAliases = CONCEPT_ALIASES.filter(([concept]) => matchedConcepts.has(concept)).flatMap(
+    ([, terms]) => terms,
+  );
+  const originalTerms =
+    String(query || "")
+      .normalize("NFKC")
+      .match(/[\p{L}\p{N}]{2,}/gu) || [];
+
+  return [...new Set([...expandedAliases, ...originalTerms])].slice(0, MAX_SEARCH_TERMS);
+}
+
 module.exports = {
   fold,
   canonical,
@@ -246,17 +408,5 @@ module.exports = {
   eligibleSources,
   anchorQuery,
   anchorPlan,
-};
-
-// FTS candidate expansion is local; scoring and citation checks remain authoritative.
-module.exports.searchTerms = function searchTerms(query) {
-  const concepts = new Set(words(query));
-  const expanded = aliases
-    .filter(([concept]) => concepts.has(concept))
-    .flatMap(([, terms]) => terms);
-  const original =
-    String(query || "")
-      .normalize("NFKC")
-      .match(/[\p{L}\p{N}]{2,}/gu) || [];
-  return [...new Set([...expanded, ...original])].slice(0, 32);
+  searchTerms,
 };

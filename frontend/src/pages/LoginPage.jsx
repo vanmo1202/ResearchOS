@@ -52,7 +52,7 @@ export default function LoginPage({ register = false }) {
     <main className="auth-page">
       <section className="auth-story">
         <Link to="/" className="auth-brand">
-          <BookOpen /> ResearchOS
+          <BookOpen /> ResearchAutomation
         </Link>
         <div>
           <span>KHÔNG GIAN NGHIÊN CỨU CỦA BẠN</span>
@@ -66,12 +66,12 @@ export default function LoginPage({ register = false }) {
             <ShieldCheck size={20} /> Dữ liệu được phân quyền theo tài khoản
           </p>
         </div>
-        <small>ResearchOS · Không gian cho tri thức</small>
+        <small>ResearchAutomation · Không gian cho tri thức</small>
       </section>
       <section className="auth-panel">
         <div className="auth-card">
           <BookOpen className="auth-logo" size={32} />
-          <h1>{register ? 'Tạo tài khoản ResearchOS' : 'Chào mừng trở lại'}</h1>
+          <h1>{register ? 'Tạo tài khoản ResearchAutomation' : 'Chào mừng trở lại'}</h1>
           <p>
             {register
               ? 'Bắt đầu hành trình nghiên cứu của bạn.'

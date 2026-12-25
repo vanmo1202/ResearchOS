@@ -169,9 +169,9 @@ test('automation never claims n8n connected or runs a private webhook', async ({
 });
 for (const width of [375, 768, 1440])
   test(`reference visuals fit ${width}px`, async ({ page }, testInfo) => {
-    // Twelve full navigations plus rendering/screenshots take about 19s before setup.
-    // Give this multi-route check headroom; individual tests keep the 20s default.
-    test.setTimeout(30_000);
+    // Nhiều lượt tải và ảnh chụp trên cùng trang vượt 30 giây khi bộ legacy chạy song song.
+    // Giữ timeout của từng assertion để vẫn phát hiện lỗi hiển thị sớm.
+    test.setTimeout(65_000);
     await page.setViewportSize({ width, height: 1000 });
     const { errors } = await fixture(page);
     for (const path of [

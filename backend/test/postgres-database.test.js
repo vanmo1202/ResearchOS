@@ -37,3 +37,29 @@ test('FTS preserves Unicode61-style word boundaries for domains, email and decom
   assert.equal(rows.length,1,`Missing lexical component: ${term}`);
  }
 });
+
+test('readiness requires every packaged migration and matching checksums', async (t) => {
+  await db.initializeDatabase();
+  const { once } = require('node:events');
+  const server = require('../src/server').app.listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const checkReady = async (status, bodyStatus) => {
+    const response = await fetch(`${base}/health/ready`);
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { status: bodyStatus, database: 'postgresql' });
+  };
+  const newest = await db.get('SELECT * FROM postgres_schema_migrations ORDER BY version DESC LIMIT 1');
+  await checkReady(200, 'ok');
+  try {
+    await db.run("UPDATE postgres_schema_migrations SET checksum='invalid-fixture' WHERE version=$1", [newest.version]);
+    await checkReady(503, 'unavailable');
+    await db.run('DELETE FROM postgres_schema_migrations WHERE version=$1', [newest.version]);
+    await checkReady(503, 'unavailable');
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+  } finally {
+    await db.run('INSERT INTO postgres_schema_migrations(version,checksum,applied_at) VALUES($1,$2,$3) ON CONFLICT(version) DO UPDATE SET checksum=EXCLUDED.checksum', [newest.version, newest.checksum, newest.applied_at]);
+  }
+  await checkReady(200, 'ok');
+});

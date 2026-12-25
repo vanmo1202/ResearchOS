@@ -83,7 +83,7 @@ export default function SourceList({ sources }) {
         </EmptyState>
       )}
       <div className="source-list-footer">
-        Hiển thị {filtered.length} / {sources.length} nguồn<span>Được lưu trong SQLite</span>
+        Hiển thị {filtered.length} / {sources.length} nguồn<span>Được lưu trong PostgreSQL</span>
       </div>
     </Card>
   );

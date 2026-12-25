@@ -173,6 +173,10 @@
   .auth-story {
     padding: 24px;
   }
+  .auth-brand {
+    font-size: clamp(19px, 5.5vw, 24px);
+    gap: 10px;
+  }
   .auth-story > div,
   .auth-story > small {
     display: none;

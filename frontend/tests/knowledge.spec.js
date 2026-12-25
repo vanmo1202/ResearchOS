@@ -39,21 +39,18 @@ test('real PDF upload/index/chat/citation/memory approval and mobile navigation'
   await page.getByRole('button', { name: 'Gắn vào nghiên cứu', exact: true }).click();
   await expect(page.getByText('Đã gắn tài liệu vào nghiên cứu.')).toBeVisible();
   await page.getByRole('link', { name: 'Chat với nghiên cứu', exact: true }).last().click();
-  await page.getByRole('checkbox', { name: 'research-knowledge.pdf', exact: true }).check();
-  await page.getByRole('button', { name: 'Tạo hội thoại', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/research/${plan.requestId}/chat/`));
   await page.getByLabel('Câu hỏi', { exact: true }).fill('Explain grounded research citations');
   await page.getByRole('button', { name: 'Gửi câu hỏi', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/research/${plan.requestId}/chat/`));
   await expect(page.getByRole('link', { name: 'Mở PDF · Trang 1' })).toBeVisible();
   const citationUrl = await page
     .getByRole('link', { name: 'Mở PDF · Trang 1' })
     .getAttribute('href');
   await page.reload();
   await expect(page.getByRole('link', { name: 'Mở PDF · Trang 1' })).toBeVisible();
-  await page
-    .getByRole('navigation', { name: 'Điều hướng workspace' })
-    .getByRole('link', { name: 'Bộ nhớ AI', exact: true })
-    .click();
+  const navigation = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  await navigation.getByText('Tri thức', { exact: true }).click();
+  await navigation.getByRole('link', { name: 'Bộ nhớ (Memory)', exact: true }).click();
   await expect(page.locator('.memory-card').getByText('Chờ duyệt', { exact: true })).toBeVisible();
   await page.getByRole('checkbox', { name: 'Cho phép đề xuất dùng ở nghiên cứu khác' }).check();
   await page.getByRole('button', { name: 'Phê duyệt', exact: true }).click();

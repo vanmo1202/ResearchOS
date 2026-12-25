@@ -1,9 +1,5 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-process.env.RESEARCH_DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow23-')), 'db.sqlite');
 Object.assign(process.env, { MOCK_LLM: 'true', MOCK_SEARCH: 'true', GEMINI_MIN_INTERVAL_MS: '0',
     GEMINI_API_KEY: 'test-placeholder', GEMINI_EVIDENCE_RETRY_COUNT: '1', GEMINI_EVIDENCE_RETRY_BASE_DELAY_MS: '1',
     GEMINI_TRANSLATION_RETRY_COUNT: '0', RAG_MIN_RELEVANCE_SCORE: '0', RAG_TOP_K: '4', RAG_MAX_CONTEXT_CHARS: '10000',

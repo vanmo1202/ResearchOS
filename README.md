@@ -32,7 +32,7 @@ Chức năng hiện có gồm tài khoản/session/user ownership, nghiên cứu
 
 ## Cấu hình và Docker
 
-Backend hỗ trợ Node 22–24, frontend yêu cầu Node từ 22.12 và Compose dùng PostgreSQL 18. Dùng `deploy/release.env.example` làm mẫu biến cấu hình release và xem [runbook](docs/PRODUCTION_OPERATIONS.md) để cấu hình secret ngoài Git.
+Backend hỗ trợ Node 22.13 đến 24, frontend yêu cầu Node từ 22.12 và Compose dùng PostgreSQL 18. Dùng `deploy/release.env.example` làm mẫu biến cấu hình release và xem [runbook](docs/PRODUCTION_OPERATIONS.md) để cấu hình secret ngoài Git.
 
 Backend/Worker phải cùng PGHOST/PGPORT/PGDATABASE/PGUSER. Dùng `PGPASSWORD_FILE` cho mật khẩu; PostgreSQL có persistent volume và healthcheck, không cần publish port ra Internet. Chỉ sử dụng cấu hình sau khi xác định đúng project/volumes và backup hiện có.
 
@@ -79,7 +79,7 @@ Public APIs yêu cầu session; write requests giữ Origin/CSRF checks. Interna
 - [Schedule API, quotas và idempotency](docs/n8n-redesign/BACKEND_WORKFLOW_COMPATIBILITY.md)
 - [Security hardening](docs/PRODUCTION_HARDENING_REPORT.md)
 
-Health `/health/ready` hiện chỉ kiểm tra PostgreSQL và migration002; phải đối chiếu ledger004 và deployed code riêng trước WF05.
+Health `/health/ready` kiểm tra kết nối PostgreSQL và đối chiếu checksum của toàn bộ migration đi kèm bản phát hành. Kiểm tra thêm automation user, schedule ID và quyền webhook trước khi kích hoạt WF05.
 
 ## Kiểm thử
 
@@ -96,7 +96,7 @@ Bằng chứng phiên integration:166Backend tests và8isolated n8n engine scena
 
 ## Tài liệu khôi phục và audit
 
-Giữ inventories trong `docs/database/`, lịch sử migrations offline và các bản sao lưu PostgreSQL, SQLite, PDF và n8n. Thực hiện khôi phục theo [runbook Backup / restore](docs/PRODUCTION_OPERATIONS.md#backup--restore) và [runbook triển khai và rollback](docs/n8n-redesign/BACKEND_DEPLOYMENT_RUNBOOK.md). Lịch sử đánh giá các workflow nằm trong [readiness report](docs/n8n-redesign/DEPLOYMENT_READINESS.md).
+Backup hiện hành dùng PostgreSQL và bản sao PDF tương ứng. Công cụ import SQLite, inventory và fixture lịch sử hỗ trợ đọc hoặc kiểm chứng bản sao trước cutover. Chúng dùng SQLite tích hợp trong Node hoặc thư viện chuẩn Python, chỉ chạy khi được gọi rõ ràng. Giữ riêng backup của n8n theo database mà instance n8n sử dụng. [Runbook backup và khôi phục](docs/PRODUCTION_OPERATIONS.md#backup--restore) · [Runbook triển khai và rollback](docs/n8n-redesign/BACKEND_DEPLOYMENT_RUNBOOK.md)
 
 ## Frontend ResearchOS
 

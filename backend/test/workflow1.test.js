@@ -4,19 +4,17 @@ async function sessionFetch(url,options={}){const base=new URL(url).origin;retur
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const fs = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 
 // Khởi động process thật trên port ngẫu nhiên, dùng database tạm riêng.
-async function boot(databasePath, mock = 'true') {
+async function boot(mock = 'true') {
     const child = spawn(process.execPath, ['-e', `
         const { start } = require('./src/server');
         start().then(server => console.log('TEST_PORT=' + server.address().port));
     `], {
         cwd: path.join(__dirname, '..'),
         env: { ...process.env, PORT: '0', MOCK_LLM: mock, MOCK_SEARCH: 'true',
-            LLM_PROVIDER: 'gemini', GEMINI_API_KEY: '', HTTP_RETRY_COUNT: '0', RESEARCH_DB_PATH: databasePath },
+            LLM_PROVIDER: 'gemini', GEMINI_API_KEY: '', HTTP_RETRY_COUNT: '0' },
         stdio: ['ignore', 'pipe', 'pipe']
     });
     let output = '';
@@ -55,12 +53,10 @@ async function post(base, body) {
     });
 }
 
-test('Workflow 1: HTTP API, validation, SQLite persistence and failed planner', async () => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'research-test-'));
-    const databasePath = path.join(directory, 'research.db');
+test('Workflow 1: HTTP API, validation, PostgreSQL persistence and failed planner', async () => {
     let server;
     try {
-        server = await boot(databasePath);
+        server = await boot();
         const health = await sessionFetch(`${server.base}/health`);
         assert.equal(health.status, 200);
         assert.deepEqual(await health.json(), { status: 'ok', message: 'AI Research Agent Backend is running' });
@@ -101,15 +97,14 @@ test('Workflow 1: HTTP API, validation, SQLite persistence and failed planner', 
             assert.equal((await response.json()).data.researchQuestions.length, length === 'short' ? 3 : 5);
         }
         await server.stop();
-        server = await boot(databasePath);
+        server = await boot();
         await readPlan(); // Process mới vẫn đọc đúng plan đã lưu.
         await server.stop();
         // Startup validates required credentials before accepting HTTP requests.
-        await assert.rejects(boot(databasePath, 'false'), /Server exited: 1/);
+        await assert.rejects(boot('false'), /Server exited: 1/);
 
     } finally {
         if (server) await server.stop();
-        await fs.rm(directory, { recursive: true, force: true });
     }
 });
 

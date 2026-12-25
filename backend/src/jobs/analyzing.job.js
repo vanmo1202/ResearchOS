@@ -1,32 +1,61 @@
-// Trích bằng chứng từ các chunks của run và giữ liên kết tới câu hỏi và nguồn.
-module.exports = async (ctx) => {
-  const result = await ctx.provider.extract(ctx, ctx.plan.researchQuestions, ctx.chunks);
-  // A later provider outage must not discard validated evidence from this run.
-  // A re-planned question is a different input and cannot inherit an old answer.
-  const previous = ctx.analysis ? JSON.parse(ctx.analysis.evidence_json) : [];
-  const retained = previous.filter(
-    (e) =>
-      ctx.plan.researchQuestions.some(
-        (q) => q.id === e.questionId && q.question === e.researchQuestion,
-      ) &&
-      ctx.chunks.some(
-        (c) =>
-          c.id === e.chunkId &&
-          c.source_version_id === e.sourceVersionId &&
-          c.content.includes(e.originalQuote),
-      ),
+const sourceQuality = require("../services/source-quality.service");
+
+/**
+ * Giai đoạn 3 (Analyzing): Trích xuất bằng chứng từ các đoạn văn bản (chunks) của run,
+ * giữ lại bằng chứng hợp lệ từ vòng phân tích trước (nếu câu hỏi không đổi) và gộp chống trùng lặp.
+ *
+ * @param {object} researchContext Ngữ cảnh của stage analyzing.
+ * @returns {Promise<{evidence: Array<object>, warnings: Array<object>, sourceSnapshotHash: string}>}
+ */
+module.exports = async function runAnalyzingStage(researchContext) {
+  // Bước 1: Gọi provider trích xuất bằng chứng mới cho toàn bộ câu hỏi trong kế hoạch.
+  const extractResult = await researchContext.provider.extract(
+    researchContext,
+    researchContext.plan.researchQuestions,
+    researchContext.chunks,
   );
-  const merged = new Map(
-    [...retained, ...result.evidence].map((e) => [
-      JSON.stringify([e.questionId, e.chunkId, e.originalQuote]),
-      e,
-    ]),
-  );
+
+  // Bước 2: Giữ lại bằng chứng đã xác thực từ vòng trước nếu câu hỏi giữ nguyên nội dung
+  // và bằng chứng vẫn truy ngược được về nguồn hợp lệ (tránh mất dữ liệu khi provider lỗi tạm thời).
+  const previousEvidence = researchContext.analysis
+    ? JSON.parse(researchContext.analysis.evidence_json)
+    : [];
+
+  const retainedEvidence = previousEvidence.filter((evidenceItem) => {
+    const matchesCurrentQuestion = researchContext.plan.researchQuestions.some(
+      (question) =>
+        question.id === evidenceItem.questionId &&
+        question.question === evidenceItem.researchQuestion,
+    );
+    return matchesCurrentQuestion && sourceQuality.traceable(evidenceItem, researchContext);
+  });
+
+  // Bước 3: Gộp bằng chứng cũ và mới theo khóa (questionId, sourceVersionId, originalQuote).
+  // Hai chunk chồng lấn có thể trích ra cùng đoạn nguyên văn; luôn giữ ID đã kiểm định và cờ mâu thuẫn.
+  const mergedEvidenceByKey = new Map();
+  for (const evidenceItem of [...retainedEvidence, ...extractResult.evidence]) {
+    const dedupeKey = JSON.stringify([
+      evidenceItem.questionId,
+      evidenceItem.sourceVersionId,
+      evidenceItem.originalQuote,
+    ]);
+    const existingItem = mergedEvidenceByKey.get(dedupeKey);
+    if (!existingItem) {
+      mergedEvidenceByKey.set(dedupeKey, evidenceItem);
+    } else if (evidenceItem.conflicting && !existingItem.conflicting) {
+      mergedEvidenceByKey.set(dedupeKey, { ...existingItem, conflicting: true });
+    }
+  }
+
+  // Bước 4: Tạo mã băm tập nguồn hiện tại để đánh dấu phiên bản dữ liệu của analysis_versions.
+  const sortedSourcePairs = researchContext.sources
+    .map((source) => [source.id, source.content_hash])
+    .sort();
+  const sourceSnapshotHash = researchContext.provider.hash(JSON.stringify(sortedSourcePairs));
+
   return {
-    ...result,
-    evidence: [...merged.values()],
-    sourceSnapshotHash: ctx.provider.hash(
-      JSON.stringify(ctx.sources.map((s) => [s.id, s.content_hash]).sort()),
-    ),
+    ...extractResult,
+    evidence: [...mergedEvidenceByKey.values()],
+    sourceSnapshotHash,
   };
 };

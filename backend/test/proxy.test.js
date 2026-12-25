@@ -1,12 +1,7 @@
 const { test } = require("node:test"),
   assert = require("node:assert/strict");
 const fs = require("node:fs"),
-  os = require("node:os"),
   path = require("node:path");
-process.env.RESEARCH_DB_PATH = path.join(
-  fs.mkdtempSync(path.join(os.tmpdir(), "proxy-auth-")),
-  "db",
-);
 process.env.TRUSTED_PROXY_CIDRS = "127.0.0.2/32";
 process.env.AUTH_RATE_LIMIT = "2";
 process.env.MOCK_LLM = "true";

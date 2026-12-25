@@ -1,15 +1,10 @@
 require("./helpers/session");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
 test("Workflow 2: API, provider, collection, failures and persistence", async t => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "search-workflow-"));
-    const databasePath = path.join(directory, "research.db");
-    process.env.RESEARCH_DB_PATH = databasePath;
     process.env.MOCK_LLM = "true";
     process.env.MOCK_SEARCH = "true";
     process.env.SEARCH_CONCURRENCY = "2";
@@ -195,10 +190,10 @@ test("Workflow 2: API, provider, collection, failures and persistence", async t 
 
             const backendRoot = path.resolve(__dirname, "..");
             const reader = path.join(__dirname, "helpers/postgres-snapshot.cjs");
-            function readChild(file = databasePath) {
-                return spawnSync(process.execPath, [reader, file, persistenceId], {
+            function readChild(database = process.env.PGDATABASE) {
+                return spawnSync(process.execPath, [reader, persistenceId], {
                     cwd: backendRoot,
-                    env: { ...process.env, PGDATABASE: file===process.env.RESEARCH_DB_PATH?process.env.PGDATABASE:"researchos_missing_database" },
+                    env: { ...process.env, PGDATABASE: database },
                     encoding: "utf8",
                     timeout: 10000,
                 });
@@ -206,7 +201,7 @@ test("Workflow 2: API, provider, collection, failures and persistence", async t 
             function committedSnapshot(expected) {
                 const result = readChild();
                 const diagnostic = JSON.stringify({
-                    databasePath, parentDatabasePath: expected.databasePath, requestId: persistenceId,
+                    database: expected.database, schema: expected.schema, requestId: persistenceId,
                     parentCount: expected.count, expectedCount: 8,
                     status: result.status, signal: result.signal,
                     error: result.error?.message, stdout: result.stdout, stderr: result.stderr,
@@ -223,7 +218,7 @@ test("Workflow 2: API, provider, collection, failures and persistence", async t 
             const observed = committedSnapshot(parent);
             persistence.diagnostic(JSON.stringify({
                 parentCount: parent.count, childCount: observed.child.count, expectedCount: 8,
-                databasePath: parent.databasePath, journalMode: parent.journalMode,
+                database: parent.database, schema: parent.schema,
                 status: observed.result.status, signal: observed.result.signal, stderr: observed.result.stderr,
             }));
 
@@ -247,12 +242,12 @@ test("Workflow 2: API, provider, collection, failures and persistence", async t 
                 committedSnapshot(beforeRollback);
             });
             await persistence.test("A wrong database fails instead of creating an empty database", async () => {
-                const missing = path.join(directory, "missing-reader.db");
+                const missing = "researchos_missing_database";
                 const result = readChild(missing);
                 assert.ifError(result.error);
                 assert.equal(result.status, 1, JSON.stringify(result));
                 assert.match(result.stderr, /3D000/);
-                await assert.rejects(fs.access(missing), { code: "ENOENT" });
+                assert.equal(await db.get("SELECT datname FROM pg_database WHERE datname=$1", [missing]), undefined);
             });
         });
     } finally {
@@ -260,7 +255,6 @@ test("Workflow 2: API, provider, collection, failures and persistence", async t 
         search.searchWeb = originalSearch;
         content.fetchPageContent = originalContent;
         await new Promise(resolve => server.close(resolve));
-        // File tạm chỉ dùng trong test; connection được giải phóng khi process test kết thúc.
-        await fs.rm(directory, { recursive: true, force: true });
+        await db.close();
     }
 });

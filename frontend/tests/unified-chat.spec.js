@@ -207,3 +207,22 @@ test('/chat requires selecting an owned research and creates no standalone chat'
   await expect(page.getByRole('textbox', { name: 'Câu hỏi' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('approved memory selected from the library reaches scoped chat creation', async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.goto('/chat?memoryId=verified-memory');
+  await page.getByRole('link', { name: 'Solar energy efficiency', exact: true }).click();
+  await expect(page).toHaveURL(/research-one\/chat\?memoryId=verified-memory$/);
+  const created = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' && request.url().endsWith('/api/research/research-one/chats'),
+  );
+  await page.getByRole('textbox', { name: 'Câu hỏi' }).fill('Explain stored evidence');
+  await page.getByRole('button', { name: 'Gửi câu hỏi' }).click();
+  expect((await created).postDataJSON()).toMatchObject({
+    scope: 'combined',
+    memoryIds: ['verified-memory'],
+  });
+  await expect(page).toHaveURL(/\/chat\/chat-one$/);
+  expect(errors).toEqual([]);
+});

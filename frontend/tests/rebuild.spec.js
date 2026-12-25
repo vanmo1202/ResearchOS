@@ -149,14 +149,14 @@ test('new research validates and sends async request then one backend-managed ru
   await page.getByLabel('Chủ đề nghiên cứu').fill('Năng lượng Việt Nam');
   await page.getByLabel('Mục tiêu', { exact: true }).fill('Đánh giá các phương án lưu trữ');
   await page.getByLabel('Ngôn ngữ').selectOption('en');
-  await page.getByLabel('Số nguồn cần tìm').fill('8');
+  await page.getByLabel('Số nguồn cần tìm').fill('2');
   await page.getByRole('button', { name: 'Bắt đầu nghiên cứu', exact: true }).click();
   await expect(page).toHaveURL(new RegExp('/runs/' + runId));
   expect(writes).toHaveLength(2);
   expect(writes[0].body.executionMode).toBe('async');
   expect(writes[1].body).toMatchObject({
     language: 'en',
-    numberOfSources: 8,
+    numberOfSources: 2,
     orchestration: 'backend',
   });
   expect(writes[1].key).toBeTruthy();

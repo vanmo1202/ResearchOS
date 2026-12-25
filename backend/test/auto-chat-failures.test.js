@@ -1,12 +1,5 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs"),
-  path = require("node:path"),
-  os = require("node:os");
-process.env.RESEARCH_DB_PATH = path.join(
-  fs.mkdtempSync(path.join(os.tmpdir(), "auto-chat-failures-")),
-  "test.db",
-);
 Object.assign(process.env, {
   MOCK_LLM: "false",
   MOCK_SEARCH: "false",

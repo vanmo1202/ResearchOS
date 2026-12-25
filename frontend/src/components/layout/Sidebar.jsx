@@ -157,7 +157,7 @@ export default function Sidebar({ open, onClose, onToggle }) {
               <Layers size={23} />
             </span>
             <span className="ro-topnav-brand-copy">
-              <strong className="ref-brand-name">ResearchOS</strong>
+              <strong className="ref-brand-name">ResearchAutomation</strong>
               <span className="ref-brand-tagline">Không gian nghiên cứu và tri thức AI</span>
             </span>
           </Link>

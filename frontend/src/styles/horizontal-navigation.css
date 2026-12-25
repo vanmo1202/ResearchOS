@@ -30,6 +30,7 @@
   align-items: center;
   gap: 9px;
   flex: none;
+  min-width: 0;
   color: #fff;
   white-space: nowrap;
 }
@@ -37,6 +38,7 @@
 .ref-horizontal-app .ro-topnav-brand .ref-brand-logo {
   width: 38px;
   height: 38px;
+  flex-shrink: 0;
   padding: 0;
   color: #afd0ff;
 }
@@ -44,11 +46,13 @@
 .ref-horizontal-app .ro-topnav-brand-copy {
   display: grid;
   gap: 3px;
+  min-width: 0;
 }
 
 .ref-horizontal-app .ro-topnav-brand .ref-brand-name {
   color: #fff;
-  font-size: 19px;
+  font-size: 17.5px;
+  letter-spacing: -0.45px;
 }
 
 .ref-horizontal-app .ro-topnav-brand .ref-brand-tagline {
@@ -169,6 +173,33 @@
   min-height: calc(100dvh - 126px);
 }
 
+/* Keep horizontal menu comfortably spaced alongside the longer brand name on compact desktop/tablet. */
+@media (max-width: 1260px) and (min-width: 1081px) {
+  .ref-horizontal-app .ro-topnav-inner {
+    gap: 10px;
+    padding: 0 14px;
+  }
+
+  .ref-horizontal-app .ro-topnav-brand {
+    gap: 7px;
+  }
+
+  .ref-horizontal-app .ro-topnav-brand .ref-brand-name {
+    font-size: 16px;
+  }
+
+  .ref-horizontal-app .ro-topnav-links {
+    gap: 2px;
+  }
+
+  .ref-horizontal-app .ro-topnav-link,
+  .ref-horizontal-app .ro-topnav-group > summary {
+    gap: 5px;
+    padding: 8px 8px;
+    font-size: 12px;
+  }
+}
+
 /* The desktop menu is fully horizontal; on narrow screens it drops below the brand. */
 @media (max-width: 1080px) {
   .ref-horizontal-app .ro-topnav-inner {
@@ -275,7 +306,7 @@
     display: none;
   }
   .ref-horizontal-app .ro-topnav-brand .ref-brand-name {
-    font-size: 18px;
+    font-size: clamp(15px, 4.4vw, 17px);
   }
   .ref-horizontal-app .ref-topbar {
     padding-inline: 12px;

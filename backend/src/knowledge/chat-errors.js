@@ -1,5 +1,21 @@
-// Only fixed codes/labels leave this module. Never log provider bodies, prompts or identifiers.
-const messages = {
+/**
+ * Chuẩn hóa lỗi và ghi log an toàn cho AI Research Chat.
+ *
+ * Nguyên tắc bảo mật:
+ * - Chỉ trả về các mã lỗi và thông báo cố định bằng tiếng Việt cho người dùng/API.
+ * - Tuyệt đối không ghi log hoặc trả ra API key, prompt, nội dung PDF hay response thô từ provider.
+ */
+
+const VALID_STAGES = new Set([
+  "planning",
+  "searching",
+  "reading",
+  "answering",
+  "validating",
+  "retrieving",
+]);
+
+const ERROR_MESSAGES = {
   TAVILY_AUTH_FAILED: "Tavily không xác thực được. Quản trị viên cần kiểm tra cấu hình tìm kiếm.",
   TAVILY_QUOTA_EXCEEDED: "Tavily đã đạt hạn mức hoặc giới hạn tốc độ. Vui lòng thử lại sau.",
   TAVILY_NETWORK_ERROR:
@@ -25,76 +41,145 @@ const messages = {
   CHAT_TIMEOUT: "Lượt xử lý đã hết thời gian. Hãy kiểm tra lịch sử trước khi thử lại.",
   CHAT_FAILED: "Chưa thể hoàn tất lượt trả lời. Hãy kiểm tra trạng thái trước khi thử lại.",
 };
-function describe(error, { provider, stage = "answering" } = {}) {
-  provider = error.provider || provider;
+
+/**
+ * Phân loại lỗi nội bộ dựa trên tên lỗi hoặc thông báo chuẩn của hệ thống.
+ *
+ * @param {Error} error - Đối tượng lỗi phát sinh.
+ * @returns {string|null} Mã lỗi chuẩn hoặc null nếu chưa xác định được.
+ */
+function classifyInternalError(error) {
+  const message = error.message || "";
+
+  if (error.name === "AbortError" || error.name === "TimeoutError") {
+    return "CHAT_TIMEOUT";
+  }
+  if (message === "Chat deadline exceeded; retry manually") {
+    return "CHAT_TIMEOUT";
+  }
+  if (/Citation integrity check failed|Trích đoạn web không phù hợp/.test(message)) {
+    return "CHAT_CITATION_REJECTED";
+  }
   if (
-    ["planning", "searching", "reading", "answering", "validating", "retrieving"].includes(
-      error.stage,
-    )
-  )
-    stage = error.stage;
-  let code = Object.hasOwn(messages, error.code) ? error.code : null;
-  const status = Number(error.status);
-  if (!code && ["AbortError", "TimeoutError"].includes(error.name)) code = "CHAT_TIMEOUT";
-  if (!code && error.message === "Chat deadline exceeded; retry manually") code = "CHAT_TIMEOUT";
-  if (
-    !code &&
-    /Citation integrity check failed|Trích đoạn web không phù hợp/.test(error.message || "")
-  )
-    code = "CHAT_CITATION_REJECTED";
-  if (
-    !code &&
     /Invalid grounded response|Invalid response text|Response has no evidence|Invalid citation/.test(
-      error.message || "",
+      message,
     )
-  )
-    code = "CHAT_INVALID_SCHEMA";
+  ) {
+    return "CHAT_INVALID_SCHEMA";
+  }
   if (
-    !code &&
     /Source changed during chat|Memory no longer valid|Document detached|Chat lease expired/.test(
-      error.message || "",
+      message,
     )
-  )
-    code = "CHAT_SOURCE_CHANGED";
-  if (!code && provider === "gemini") {
-    code =
-      [401, 403].includes(status) || error.message === "GEMINI_API_KEY is not configured"
-        ? "GEMINI_AUTH_FAILED"
-        : status === 404
-          ? "GEMINI_MODEL_NOT_FOUND"
-          : status === 429
-            ? "GEMINI_RATE_LIMITED"
-            : error.message === "Gemini returned invalid JSON"
-              ? "GEMINI_INVALID_JSON"
-              : error.name === "TypeError"
-                ? "GEMINI_NETWORK_ERROR"
-                : "GEMINI_PROVIDER_ERROR";
+  ) {
+    return "CHAT_SOURCE_CHANGED";
   }
-  if (!code && provider === "tavily") {
-    code = [401, 403].includes(status)
-      ? "TAVILY_AUTH_FAILED"
-      : [429, 432, 433].includes(status)
-        ? "TAVILY_QUOTA_EXCEEDED"
-        : error.name === "TypeError"
-          ? "TAVILY_NETWORK_ERROR"
-          : "TAVILY_PROVIDER_ERROR";
-  }
-  code ||= "CHAT_FAILED";
-  return {
-    code,
-    message: messages[code],
-    stage,
-    ...(provider === "gemini" || provider === "tavily" ? { provider } : {}),
-    ...((provider === "gemini" || provider === "tavily") &&
-    Number.isInteger(status) &&
-    status >= 400 &&
-    status <= 599
-      ? { providerStatus: status }
-      : {}),
-  };
+  return null;
 }
+
+/**
+ * Chuyển đổi mã HTTP hoặc lỗi vận chuyển từ Gemini sang mã lỗi cố định.
+ *
+ * @param {Error} error - Lỗi từ Gemini SDK/HTTP.
+ * @param {number} status - Mã HTTP status (nếu có).
+ * @returns {string} Mã lỗi Gemini chuẩn.
+ */
+function classifyGeminiError(error, status) {
+  if (status === 401 || status === 403 || error.message === "GEMINI_API_KEY is not configured") {
+    return "GEMINI_AUTH_FAILED";
+  }
+  if (status === 404) {
+    return "GEMINI_MODEL_NOT_FOUND";
+  }
+  if (status === 429) {
+    return "GEMINI_RATE_LIMITED";
+  }
+  if (error.message === "Gemini returned invalid JSON") {
+    return "GEMINI_INVALID_JSON";
+  }
+  if (error.name === "TypeError") {
+    return "GEMINI_NETWORK_ERROR";
+  }
+  return "GEMINI_PROVIDER_ERROR";
+}
+
+/**
+ * Chuyển đổi mã HTTP hoặc lỗi vận chuyển từ Tavily sang mã lỗi cố định.
+ *
+ * @param {Error} error - Lỗi từ Tavily HTTP.
+ * @param {number} status - Mã HTTP status (nếu có).
+ * @returns {string} Mã lỗi Tavily chuẩn.
+ */
+function classifyTavilyError(error, status) {
+  if (status === 401 || status === 403) {
+    return "TAVILY_AUTH_FAILED";
+  }
+  if (status === 429 || status === 432 || status === 433) {
+    return "TAVILY_QUOTA_EXCEEDED";
+  }
+  if (error.name === "TypeError") {
+    return "TAVILY_NETWORK_ERROR";
+  }
+  return "TAVILY_PROVIDER_ERROR";
+}
+
+/**
+ * Tạo bản mô tả lỗi an toàn để lưu vào research_json của tin nhắn và trả ra API.
+ *
+ * @param {Error} error - Lỗi gốc cần phân tích.
+ * @param {{ provider?: string, stage?: string }} options - Ngữ cảnh provider và bước xử lý hiện tại.
+ * @returns {{ code: string, message: string, stage: string, provider?: string, providerStatus?: number }}
+ */
+function describe(error, { provider, stage = "answering" } = {}) {
+  const effectiveProvider = error.provider || provider;
+  const effectiveStage = VALID_STAGES.has(error.stage) ? error.stage : stage;
+  const httpStatus = Number(error.status);
+
+  // Bước 1: Ưu tiên mã lỗi đã được gắn sẵn nếu nằm trong danh mục cho phép
+  let code = Object.hasOwn(ERROR_MESSAGES, error.code) ? error.code : null;
+
+  // Bước 2: Phân loại theo nhóm lỗi nội bộ (timeout, citation, schema, nguồn thay đổi)
+  if (!code) {
+    code = classifyInternalError(error);
+  }
+
+  // Bước 3: Phân loại theo provider gọi ngoài (Gemini hoặc Tavily)
+  if (!code && effectiveProvider === "gemini") {
+    code = classifyGeminiError(error, httpStatus);
+  }
+  if (!code && effectiveProvider === "tavily") {
+    code = classifyTavilyError(error, httpStatus);
+  }
+
+  if (!code) {
+    code = "CHAT_FAILED";
+  }
+
+  const detail = {
+    code,
+    message: ERROR_MESSAGES[code],
+    stage: effectiveStage,
+  };
+
+  const isExternalProvider = effectiveProvider === "gemini" || effectiveProvider === "tavily";
+  if (isExternalProvider) {
+    detail.provider = effectiveProvider;
+    if (Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599) {
+      detail.providerStatus = httpStatus;
+    }
+  }
+
+  return detail;
+}
+
+/**
+ * Ghi log có cấu trúc chỉ gồm mã lỗi, bước xử lý và mã HTTP của provider (không lộ dữ liệu nhạy cảm).
+ *
+ * @param {object} detail - Kết quả trả về từ describe().
+ */
 function log(detail) {
   const { code, stage, provider, providerStatus } = detail;
   console.warn("[AutoChat]", JSON.stringify({ code, stage, provider, providerStatus }));
 }
+
 module.exports = { describe, log };

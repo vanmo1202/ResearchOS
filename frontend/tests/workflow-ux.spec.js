@@ -230,7 +230,8 @@ test('Word/PDF download uses actual saved report API, filename, loading and reco
   );
   await page.getByRole('button', { name: 'Xuất báo cáo', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Xuất PDF (.pdf)' }).click();
-  await expect(page.getByRole('alert')).toContainText('Không thể xuất báo cáo PDF.');
+  await expect(page.getByRole('alert')).toContainText('Yêu cầu thất bại (HTTP 503).');
+  await expect(page.getByRole('button', { name: 'Xuất báo cáo', exact: true })).toBeEnabled();
   await expect(page.getByRole('article', { name: 'Nội dung báo cáo' })).toBeVisible();
 });
 
